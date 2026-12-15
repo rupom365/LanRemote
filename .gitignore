@@ -1,0 +1,25 @@
+.build/
+.swiftpm/
+macos/.build/
+macos/.swiftpm/
+macos/dist/
+.DS_Store
+__pycache__/
+dist/
+tailrtc/.deps/
+
+# Local editor state, credentials, scratch builds and machine-specific handoff notes
+.idea/
+*.iml
+*.jks
+*.keystore
+*.pfx
+*.p12
+.env
+.env.*
+android/.scratch/
+docs/assets/lanremote/
+docs/handoff/*
+!docs/handoff/API.md
+# Upstream automation, sponsorship and templates belong to TailRemote.
+.github/

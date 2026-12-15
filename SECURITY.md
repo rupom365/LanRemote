@@ -1,0 +1,17 @@
+# LanRemote security
+
+Use only on networks you trust. The Windows host accepts local and private source addresses, including link-local and shared address space. A VPN or routed private network can also qualify. The address filter does not establish identity or guarantee that a peer is physically on your Wi-Fi.
+
+The host serves the viewer, authentication and API over **unencrypted HTTP**. A network observer can read credentials, session cookies and transfers. A person able to modify HTTP can replace the viewer. WebRTC media encryption does not protect the HTTP exchange. Avoid public Wi-Fi, reverse proxies, port forwarding and reused passwords.
+
+A new host requires a password. Windows stores a salted PBKDF2 hash. A successful sign-in gets an individual HttpOnly, SameSite=Strict session cookie. Login records expire after 12 hours or on host restart. Already established streams can continue until disconnected. Legacy shared cookies are no longer accepted. Android can separately save the password with Keystore encryption.
+
+**Trusted devices** use per-PC P-256 signing keys. Windows stores approved public keys and display names. Android signs with Android Keystore. Browsers keep an exportable secret in IndexedDB for the viewer origin. A copied browser profile or malicious viewer script can compromise that key. Treat device names as unverified. Compare the complete displayed key fingerprint before approving. A matching IP address grants no trust. Pairing does not encrypt HTTP or protect against an active relay.
+
+Sign out invalidates the current login. **Sign out all devices** and password changes invalidate sessions but preserve approvals. Revoke a lost device in Windows Security and change the password if it was saved or exposed. **Forget all sign-ins** clears the phone's local credentials. Removing an approval cannot prevent sign-in with a known password.
+
+Mesh is optional and off by default. Mesh traffic uses the external Cloudflare clients. The app itself still uses HTTP within that network. Android checks for a VPN, a Mesh-range source and a route before signing. These checks cannot authenticate the VPN provider or the PC. Use an enrolled, trusted VPN and restrict network policy to the intended devices. The Windows host checks the local adapter, both address ranges and a separate per-device grant. Remote login uses a distinct signed challenge and a session bound to the remote Mesh IP. Pairing and password sign-in over Mesh are disabled. The local address remains usable when Mesh is off. Viewers with mouse and keyboard permissions have substantial control over the PC. Only grant them to people you trust.
+
+The local control API listens on 127.0.0.1:17591. Local applications can change host settings. Keep untrusted software off the host. Discovery publishes the PC name and connection metadata to nearby devices and can be turned off under Network.
+
+The Windows artifacts are unsigned local builds. The Android APK uses a debug signing key. No hosting, publishing or automatic update service is configured for this build.

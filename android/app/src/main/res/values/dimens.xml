@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Spacing scale (4dp grid). -->
+    <dimen name="space_xs">4dp</dimen>
+    <dimen name="space_sm">8dp</dimen>
+    <dimen name="space_md">12dp</dimen>
+    <dimen name="space_lg">16dp</dimen>
+    <dimen name="space_xl">24dp</dimen>
+    <dimen name="space_xxl">32dp</dimen>
+
+    <!-- Home grid: half the gap between cards; list edge padding + this = screen margin. -->
+    <dimen name="card_gap_half">6dp</dimen>
+    <dimen name="list_edge_padding">10dp</dimen>
+    <!-- Minimum width of one card column; the span count is derived from it. -->
+    <dimen name="card_min_column_width">340dp</dimen>
+    <dimen name="content_max_width">640dp</dimen>
+    <!-- Space kept free below the list so the last card can scroll clear of the FAB. -->
+    <dimen name="fab_clearance">88dp</dimen>
+
+    <dimen name="avatar_size">44dp</dimen>
+    <dimen name="status_dot_size">8dp</dimen>
+
+    <!-- Viewer overlay. -->
+    <dimen name="viewer_handle_touch">44dp</dimen>
+    <dimen name="viewer_handle_edge_margin">2dp</dimen>
+</resources>

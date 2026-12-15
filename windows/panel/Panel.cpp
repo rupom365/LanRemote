@@ -1,0 +1,1384 @@
+// LanRemote settings window. Immediate-mode Direct2D UI: every paint lays out the page, draws it and
+// registers the clickable regions. All host communication goes through the loopback control API.
+#include <windows.h>
+#include <windowsx.h>
+#include <commctrl.h>
+#include <d2d1.h>
+#include <dwmapi.h>
+#include <dwrite.h>
+#include <shellapi.h>
+#include <winhttp.h>
+#include <wrl/client.h>
+#include "AppInfo.h"
+#include "DirectNetwork.h"
+#include "HostPrefs.h"
+#include "I18n.h"
+#include "Json.h"
+#include "MiniQr.h"
+#include "VirtualDisplay.h"
+#include "WinFs.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <functional>
+#include <memory>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace tv {
+namespace {
+using Microsoft::WRL::ComPtr;
+using Action = std::function<void()>;
+
+constexpr wchar_t kClass[] = L"LanRemote.NativePanel";
+constexpr UINT kRunMsg = WM_APP + 1;
+constexpr UINT_PTR kPollTimer = 1, kAnimTimer = 2, kToastTimer = 3;
+constexpr float kSidebarW = 204.0f;
+
+// ---------------------------------------------------------------- model
+struct Address { std::wstring label, address, url; };
+struct Device { std::string id; std::wstring owner; int width = 0, height = 0, fps = 0; int64_t seconds = 0; std::string state; };
+struct Screen { std::wstring name; int width = 0, height = 0, hz = 0; bool primary = false, isVirtual = false; };
+struct Trusted { std::string id; std::wstring name; bool mesh = false; };
+struct Direct {
+    bool meshEnabled = false, meshAudio = false, meshInput = false, meshClipboard = false, meshFiles = false;
+    int pairSeconds = 0;
+    Trusted pending;
+    std::vector<Trusted> trusted;
+    bool enabled = false, requirePassword = true, passwordSet = false, lanOnly = true, discoverable = true;
+    bool allowInput = true, allowClipboard = true, allowFiles = true;
+    int port = DirectConfig::kDefaultPort;
+    std::wstring error;
+    std::vector<Address> addresses;
+};
+struct Model {
+    bool loaded = false, reachable = false;
+    bool autostart = false, remoteUnlock = false, vddInstalled = false, firewallOpen = true;
+    std::wstring name, version;
+    Direct direct;
+    std::vector<Device> devices;
+    std::vector<Screen> screens;
+};
+
+enum class Page { Dashboard, Security, Mesh, Network, Display, General, About };
+enum class Modal { None, Password, Port, Confirm };
+
+struct Hit { D2D1_RECT_F r; std::wstring key; Action act; };
+struct Anim { std::wstring key; float value; float target; };
+
+HWND wnd = nullptr, edit1 = nullptr, edit2 = nullptr;
+HFONT editFont = nullptr;
+HBRUSH editBrush = nullptr;
+Model m;
+Page page = Page::Dashboard;
+Modal modal = Modal::None;
+std::wstring confirmTitle, confirmText, confirmButton, modalError, toastText, vddStage;
+Action confirmAction;
+bool confirmDanger = false, modalBusy = false, showPassword = false, toastError = false;
+bool pollInFlight = false, elevatedBusy = false, vddBusy = false, starting = false;
+int pollFailures = 0;
+unsigned writeEpoch = 0; // bumps on every change so a stale poll cannot undo an optimistic toggle
+std::string selectedAddress;
+std::vector<Hit> hits;
+std::vector<Anim> anims;
+std::wstring hotKey, pressedKey, focusKey;
+bool showFocus = false, trackingMouse = false, draggingScroll = false;
+float scrollY = 0, contentH = 0, viewW = 0, viewH = 0, dragStartY = 0, dragStartScroll = 0;
+float mouseX = -1, mouseY = -1;
+
+// ---------------------------------------------------------------- rendering primitives
+ComPtr<ID2D1Factory> d2d;
+ComPtr<IDWriteFactory> dw;
+ComPtr<ID2D1HwndRenderTarget> rt;
+ComPtr<ID2D1SolidColorBrush> brush;
+struct FormatEntry { int kind; float size; int weight; ComPtr<IDWriteTextFormat> fmt; };
+std::vector<FormatEntry> formats;
+
+struct Theme {
+    bool dark = false;
+    UINT32 bg, side, card, line, ink, muted, accent, accentFill, accentHover, tint, hover, good, goodTint, warn, warnTint,
+        bad, badFill, badTint, off, field;
+} th;
+
+void loadTheme() {
+    DWORD light = 1, size = sizeof light;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &size);
+    if (light) {
+        th = {false, 0xFFFFFF, 0xF1F5F5, 0xFFFFFF, 0xDCE5E5, 0x15292F, 0x51686C, 0x006C60, 0x007568, 0x006658, 0xD3F0E9,
+              0xE5EEEE, 0x087B60, 0xE3F6EB, 0x915808, 0xFFF3DC, 0xAD3140, 0xB53043, 0xFBEAEC, 0x87979C, 0xFFFFFF};
+    } else {
+        th = {true, 0x141B1F, 0x0E1519, 0x1C262B, 0x303D42, 0xF0F6F5, 0xA2B5B9, 0x71DFCA, 0x00796B, 0x078578, 0x173B39,
+              0x243236, 0x65DAB3, 0x173830, 0xFBC176, 0x392C1A, 0xFF9E9E, 0xAF3141, 0x3F2329, 0x536469, 0x0E1519};
+    }
+    if (editBrush) DeleteObject(editBrush);
+    editBrush = CreateSolidBrush(RGB((th.field >> 16) & 255, (th.field >> 8) & 255, th.field & 255));
+    if (wnd) {
+        BOOL dark = th.dark;
+        DwmSetWindowAttribute(wnd, 20, &dark, sizeof dark);
+        COLORREF cap = RGB((th.side >> 16) & 255, (th.side >> 8) & 255, th.side & 255);
+        DwmSetWindowAttribute(wnd, 35, &cap, sizeof cap);
+    }
+}
+
+bool fontExists(const wchar_t* name) {
+    ComPtr<IDWriteFontCollection> coll;
+    UINT32 idx = 0;
+    BOOL ok = FALSE;
+    return dw && SUCCEEDED(dw->GetSystemFontCollection(&coll)) && SUCCEEDED(coll->FindFamilyName(name, &idx, &ok)) && ok;
+}
+
+enum { Ui = 0, Mono = 1, Icon = 2 };
+IDWriteTextFormat* format(int kind, float size, int weight) {
+    for (auto& f : formats) if (f.kind == kind && f.size == size && f.weight == weight) return f.fmt.Get();
+    static const wchar_t* ui = fontExists(L"Segoe UI Variable Text") ? L"Segoe UI Variable Text" : L"Segoe UI";
+    static const wchar_t* mono = fontExists(L"Cascadia Mono") ? L"Cascadia Mono" : L"Consolas";
+    static const wchar_t* icon = fontExists(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : L"Segoe MDL2 Assets";
+    FormatEntry e{kind, size, weight, {}};
+    dw->CreateTextFormat(kind == Ui ? ui : kind == Mono ? mono : icon, nullptr, DWRITE_FONT_WEIGHT(weight),
+                         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-US", &e.fmt);
+    formats.push_back(e);
+    return formats.back().fmt.Get();
+}
+
+ID2D1SolidColorBrush* ink(UINT32 rgb, float a = 1.0f) {
+    brush->SetColor(D2D1::ColorF(rgb, a));
+    return brush.Get();
+}
+D2D1_RECT_F box(float x, float y, float w, float h) { return {x, y, x + w, y + h}; }
+void fill(D2D1_RECT_F r, float rad, UINT32 c, float a = 1.0f) { rt->FillRoundedRectangle({r, rad, rad}, ink(c, a)); }
+void stroke(D2D1_RECT_F r, float rad, UINT32 c, float w = 1.0f) {
+    D2D1_RECT_F in{r.left + .5f, r.top + .5f, r.right - .5f, r.bottom - .5f};
+    rt->DrawRoundedRectangle({in, rad, rad}, ink(c), w);
+}
+bool inside(const D2D1_RECT_F& r, float x, float y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
+
+struct TextOpt {
+    float size = 14; int weight = 400; int kind = Ui; DWRITE_TEXT_ALIGNMENT align = DWRITE_TEXT_ALIGNMENT_LEADING;
+    bool wrap = false;
+};
+ComPtr<IDWriteTextLayout> textLayout(const std::wstring& s, float w, float h, const TextOpt& o) {
+    ComPtr<IDWriteTextLayout> l;
+    if (FAILED(dw->CreateTextLayout(s.c_str(), UINT32(s.size()), format(o.kind, o.size, o.weight), std::max(w, 1.0f), h, &l))) return {};
+    l->SetTextAlignment(o.align);
+    l->SetWordWrapping(o.wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
+    if (o.wrap) l->SetLineSpacing(DWRITE_LINE_SPACING_METHOD_UNIFORM, o.size * 1.42f, o.size * 1.1f);
+    else {
+        DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
+        ComPtr<IDWriteInlineObject> dots;
+        dw->CreateEllipsisTrimmingSign(format(o.kind, o.size, o.weight), &dots);
+        l->SetTrimming(&trim, dots.Get());
+    }
+    return l;
+}
+// Single line, vertically centred in h.
+void text(const std::wstring& s, float x, float y, float w, float h, UINT32 color, const TextOpt& o = {}) {
+    if (s.empty() || w <= 0) return;
+    auto l = textLayout(s, w, h, o);
+    if (!l) return;
+    l->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+    rt->DrawTextLayout({x, y}, l.Get(), ink(color), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+}
+float para(const std::wstring& s, float x, float y, float w, UINT32 color, TextOpt o = {}, bool draw = true) {
+    if (s.empty()) return 0;
+    o.wrap = true;
+    auto l = textLayout(s, w, 4000, o);
+    if (!l) return 0;
+    if (draw) rt->DrawTextLayout({x, y}, l.Get(), ink(color));
+    DWRITE_TEXT_METRICS tm{};
+    l->GetMetrics(&tm);
+    return std::ceil(tm.height);
+}
+float textWidth(const std::wstring& s, const TextOpt& o = {}) {
+    auto l = textLayout(s, 4000, 40, o);
+    DWRITE_TEXT_METRICS tm{};
+    if (l) l->GetMetrics(&tm);
+    return std::ceil(tm.widthIncludingTrailingWhitespace);
+}
+void glyph(wchar_t g, float x, float y, float w, float h, UINT32 color, float size = 16) {
+    TextOpt o; o.kind = Icon; o.size = size; o.align = DWRITE_TEXT_ALIGNMENT_CENTER;
+    text(std::wstring(1, g), x, y, w, h, color, o);
+}
+
+// ---------------------------------------------------------------- interaction helpers
+void redraw() { if (wnd) InvalidateRect(wnd, nullptr, FALSE); }
+bool hot(const std::wstring& key) { return hotKey == key && (pressedKey.empty() || pressedKey == key); }
+void hit(D2D1_RECT_F r, const std::wstring& key, Action act, float focusRadius = 8) {
+    hits.push_back({r, key, std::move(act)});
+    if (showFocus && focusKey == key) {
+        D2D1_RECT_F f{r.left - 3, r.top - 3, r.right + 3, r.bottom + 3};
+        stroke(f, focusRadius + 3, th.accent, 2.0f);
+    }
+}
+float animate(const std::wstring& key, bool on) {
+    const float target = on ? 1.0f : 0.0f;
+    for (auto& a : anims) if (a.key == key) {
+        if (a.target != target) { a.target = target; SetTimer(wnd, kAnimTimer, 15, nullptr); }
+        return a.value;
+    }
+    anims.push_back({key, target, target});
+    return target;
+}
+void toast(const std::wstring& s, bool error = false) {
+    toastText = s; toastError = error;
+    SetTimer(wnd, kToastTimer, error ? 5000 : 2600, nullptr);
+    redraw();
+}
+
+enum class Btn { Normal, Primary, Danger, Ghost };
+constexpr float kBtnH = 36;
+float buttonWidth(const std::wstring& label, wchar_t icon = 0) {
+    TextOpt o; o.weight = 600; o.size = 13.5f;
+    return textWidth(label, o) + 30 + (icon ? 24 : 0);
+}
+float button(float x, float y, const std::wstring& label, const std::wstring& key, Btn kind, Action act, bool enabled = true,
+             wchar_t icon = 0, float w = 0) {
+    if (w <= 0) w = buttonWidth(label, icon);
+    auto r = box(x, y, w, kBtnH);
+    const bool h = enabled && hot(key), down = h && pressedKey == key;
+    UINT32 fg = th.ink;
+    if (kind == Btn::Primary) { fill(r, 8, h ? th.accentHover : th.accentFill, enabled ? 1.0f : .45f); fg = 0xFFFFFF; }
+    else if (kind == Btn::Danger) {
+        fill(r, 8, h ? th.badFill : th.badTint); fg = h ? 0xFFFFFF : th.bad;
+    } else if (kind == Btn::Ghost) { if (h) fill(r, 8, th.hover); fg = th.accent; }
+    else { fill(r, 8, h ? th.hover : th.card); stroke(r, 8, th.line); }
+    if (!enabled && kind != Btn::Primary) fg = th.muted;
+    if (down) fill(r, 8, 0x000000, .08f);
+    TextOpt o; o.weight = 600; o.size = 13.5f; o.align = DWRITE_TEXT_ALIGNMENT_CENTER;
+    if (icon) {
+        const float tw = textWidth(label, o), start = x + (w - tw - 24) / 2;
+        glyph(icon, start, y, 16, kBtnH, fg, 14);
+        text(label, start + 24, y, tw + 2, kBtnH, fg, o);
+    } else text(label, x, y, w, kBtnH, fg, o);
+    if (enabled) hit(r, key, std::move(act));
+    return w;
+}
+void toggle(float x, float y, bool on, const std::wstring& key, Action act, bool enabled = true) {
+    const float t = animate(key, on), w = 44, h = 24;
+    auto r = box(x, y, w, h);
+    fill(r, h / 2, th.off);
+    if (t > 0) fill(r, h / 2, hot(key) ? th.accentHover : th.accentFill, t * (enabled ? 1.0f : .5f));
+    rt->FillEllipse({{x + 12 + t * 20, y + 12}, 8.5f, 8.5f}, ink(0xFFFFFF));
+    if (enabled) hit(r, key, std::move(act), 12);
+}
+
+// ---------------------------------------------------------------- host API
+struct Reply { DWORD status = 0; std::string body; };
+struct NetHandle { HINTERNET h = nullptr; ~NetHandle() { if (h) WinHttpCloseHandle(h); } operator HINTERNET() const { return h; } };
+
+Reply call(const wchar_t* method, const std::wstring& path, const std::string& body = {}, int timeoutMs = 8000) {
+    Reply out;
+    NetHandle s{WinHttpOpen(L"LanRemote", WINHTTP_ACCESS_TYPE_NO_PROXY, nullptr, nullptr, 0)};
+    if (!s) return out;
+    WinHttpSetTimeouts(s, 1500, 1500, 3000, timeoutMs);
+    NetHandle c{WinHttpConnect(s, L"127.0.0.1", kLocalControlPort, 0)};
+    NetHandle r{c ? WinHttpOpenRequest(c, method, path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, 0) : nullptr};
+    if (!r) return out;
+    std::wstring headers = L"Origin: http://127.0.0.1:" + std::to_wstring(kLocalControlPort) + L"\r\nContent-Type: application/json\r\n";
+    if (!WinHttpSendRequest(r, headers.c_str(), DWORD(-1), body.empty() ? nullptr : const_cast<char*>(body.data()),
+                            DWORD(body.size()), DWORD(body.size()), 0) || !WinHttpReceiveResponse(r, nullptr)) return out;
+    DWORD size = sizeof out.status, got = 0;
+    WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, nullptr, &out.status, &size, nullptr);
+    char buf[8192];
+    while (WinHttpReadData(r, buf, sizeof buf, &got) && got && out.body.size() < 2 * 1024 * 1024) out.body.append(buf, got);
+    return out;
+}
+// Runs fn on the UI thread.
+void post(Action fn) {
+    auto* p = new Action(std::move(fn));
+    if (!PostMessageW(wnd, kRunMsg, 0, reinterpret_cast<LPARAM>(p))) delete p;
+}
+void background(Action fn) { std::thread(std::move(fn)).detach(); }
+std::wstring errorOf(const Reply& r, const wchar_t* fallback) {
+    if (r.status == 0) return L"LanRemote isn't responding. Try again.";
+    auto doc = JsonDoc::parse(r.body);
+    auto e = doc.isObject() ? doc.root().str("error") : std::string();
+    return e.empty() ? fallback : i18n::toWide(e);
+}
+
+Direct readDirect(JsonVal d) {
+    Direct o;
+    o.meshEnabled = d.boolean("meshEnabled", false);
+    o.meshAudio = d.boolean("meshAudio", false);
+    o.meshInput = d.boolean("meshInput", false);
+    o.meshClipboard = d.boolean("meshClipboard", false);
+    o.meshFiles = d.boolean("meshFiles", false);
+    auto trust = d["trust"];
+    o.pairSeconds = trust.i32("seconds", 0);
+    auto device = [](JsonVal v) { return Trusted{v.str("id"), i18n::toWide(v.str("name")), v.boolean("mesh", false)}; };
+    o.pending = device(trust["pending"]);
+    trust["devices"].forEachArray([&](JsonVal v) { o.trusted.push_back(device(v)); });
+    o.enabled = d.boolean("enabled", false);
+    o.port = d.i32("port", int(DirectConfig::kDefaultPort));
+    o.requirePassword = d.boolean("requirePassword", true);
+    o.passwordSet = d.boolean("passwordSet", false);
+    o.lanOnly = d.boolean("lanOnly", true);
+    o.discoverable = d.boolean("discoverable", true);
+    o.allowInput = d.boolean("allowInput", true);
+    o.allowClipboard = d.boolean("allowClipboard", true);
+    o.allowFiles = d.boolean("allowFiles", true);
+    o.error = i18n::toWide(d.str("error"));
+    d["addresses"].forEachArray([&](JsonVal a) {
+        std::wstring label = i18n::toWide(a.str("label"));
+        if (auto dot = label.find(L" \u00B7 "); dot != std::wstring::npos) label.resize(dot);
+        auto nic = i18n::toWide(a.str("interface"));
+        if (!nic.empty() && nic != label) label += L" \u00B7 " + nic;
+        o.addresses.push_back({label, i18n::toWide(a.str("address")), i18n::toWide(a.str("url"))});
+    });
+    return o;
+}
+
+void refresh() {
+    if (pollInFlight) return;
+    pollInFlight = true;
+    const unsigned epoch = writeEpoch;
+    background([epoch] {
+        auto rep = call(L"GET", L"/api/status", {}, 4000);
+        auto next = std::make_shared<Model>();
+        auto doc = JsonDoc::parse(rep.body);
+        const bool ok = rep.status == 200 && doc.isObject();
+        if (ok) {
+            auto r = doc.root();
+            next->name = i18n::toWide(r.str("name"));
+            next->version = i18n::toWide(r.str("version"));
+            next->autostart = r.boolean("launchAtLogin", false);
+            next->remoteUnlock = r.boolean("remoteUnlock", false);
+            next->vddInstalled = r.boolean("virtualDisplayDriverInstalled", false);
+            next->firewallOpen = r.boolean("firewallOpen", true);
+            next->direct = readDirect(r["direct"]);
+            r["sessions"].forEachArray([&](JsonVal s) {
+                next->devices.push_back({s.str("id"), (s.str("networkPath") == "mesh" ? L"Mesh  " : L"") + i18n::toWide(s.str("owner")), s.i32("width", 0), s.i32("height", 0),
+                                         s.i32("fps", 0), s.i64("connectedSeconds", 0), s.str("connectionState")});
+            });
+            r["displays"].forEachArray([&](JsonVal d) {
+                next->screens.push_back({i18n::toWide(d.str("name")), d.i32("pixelWidth", 0), d.i32("pixelHeight", 0),
+                                         d.i32("refreshRate", 0), d.boolean("primary", false), d.boolean("isVirtual", false)});
+            });
+        }
+        next->loaded = next->reachable = ok;
+        post([next, ok, epoch] {
+            pollInFlight = false;
+            if (ok) {
+                pollFailures = 0;
+                starting = false;
+                if (epoch == writeEpoch) m = *next;
+            } else if (++pollFailures >= 2 || !m.loaded) {
+                m.loaded = true;
+                m.reachable = false;
+            }
+            redraw();
+        });
+    });
+}
+
+void postDirect(MutJsonDoc& doc, const std::wstring& okToast = {}, std::function<void(bool, std::wstring)> done = {}) {
+    ++writeEpoch;
+    std::string body = doc.dump();
+    redraw();
+    background([body, okToast, done] {
+        auto rep = call(L"POST", L"/api/direct", body, 15000);
+        auto parsed = JsonDoc::parse(rep.body);
+        const bool ok = rep.status == 200 && parsed.isObject();
+        auto next = std::make_shared<Direct>();
+        if (ok) *next = readDirect(parsed.root());
+        auto err = ok ? std::wstring() : errorOf(rep, L"Could not change the setting.");
+        post([=] {
+            ++writeEpoch;
+            if (ok) m.direct = *next;
+            if (done) done(ok, err);
+            else if (!ok) toast(err, true);
+            if (ok && !okToast.empty()) toast(okToast);
+            refresh();
+            redraw();
+        });
+    });
+}
+void setFlag(const char* key, bool& field, bool value) {
+    field = value;
+    auto d = MutJsonDoc::object();
+    d.root().set(key, value);
+    postDirect(d);
+}
+void postLocal(const wchar_t* method, std::wstring path, std::string body, std::wstring okToast) {
+    ++writeEpoch;
+    background([=] {
+        auto rep = call(method, path, body, 20000);
+        post([=] {
+            ++writeEpoch;
+            if (rep.status != 200) toast(errorOf(rep, L"That didn't work. Try again."), true);
+            else if (!okToast.empty()) toast(okToast);
+            refresh();
+        });
+    });
+}
+
+std::wstring exePath() { return fs::join(executableDirectory(), L"LanRemote.exe"); }
+void launch(const wchar_t* args) { ShellExecuteW(nullptr, L"open", exePath().c_str(), args, nullptr, SW_SHOWNORMAL); }
+// Runs LanRemote.exe elevated and reports its exit code (ERROR_CANCELLED when the prompt is declined).
+void elevated(std::wstring args, std::function<void(DWORD)> done) {
+    if (elevatedBusy) return;
+    elevatedBusy = true;
+    redraw();
+    HWND owner = wnd;
+    background([=] {
+        auto exe = exePath();
+        SHELLEXECUTEINFOW sei{sizeof sei};
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+        sei.hwnd = owner; sei.lpVerb = L"runas"; sei.lpFile = exe.c_str(); sei.lpParameters = args.c_str(); sei.nShow = SW_HIDE;
+        DWORD code = 0;
+        if (!ShellExecuteExW(&sei)) code = GetLastError();
+        else if (sei.hProcess) {
+            if (WaitForSingleObject(sei.hProcess, 30000) != WAIT_OBJECT_0) code = WAIT_TIMEOUT;
+            else GetExitCodeProcess(sei.hProcess, &code);
+            CloseHandle(sei.hProcess);
+        }
+        post([=] { elevatedBusy = false; done(code); refresh(); redraw(); });
+    });
+}
+void allowFirewall() {
+    elevated(L"--firewall", [](DWORD code) {
+        if (code == 0) { m.firewallOpen = true; toast(L"Windows Firewall now allows LanRemote"); }
+        else if (code != ERROR_CANCELLED) toast(L"Could not update Windows Firewall.", true);
+    });
+}
+void copyText(const std::wstring& s) {
+    if (!OpenClipboard(wnd)) return;
+    EmptyClipboard();
+    if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(wchar_t))) {
+        if (void* p = GlobalLock(mem)) {
+            std::memcpy(p, s.c_str(), (s.size() + 1) * sizeof(wchar_t));
+            GlobalUnlock(mem);
+            if (!SetClipboardData(CF_UNICODETEXT, mem)) GlobalFree(mem);
+        }
+    }
+    CloseClipboard();
+    toast(L"Address copied");
+}
+
+// ---------------------------------------------------------------- modals
+std::wstring editText(HWND h) {
+    std::wstring s(GetWindowTextLengthW(h) + 1, L'\0');
+    s.resize(GetWindowTextW(h, s.data(), int(s.size())));
+    return s;
+}
+void closeModal() {
+    modal = Modal::None;
+    modalError.clear(); modalBusy = false; showPassword = false; confirmAction = {};
+    for (HWND* h : {&edit1, &edit2}) if (*h) {
+        SetWindowTextW(*h, L"");
+        DestroyWindow(*h);
+        *h = nullptr;
+    }
+    SetFocus(wnd);
+    redraw();
+}
+HWND makeEdit(DWORD style, int limit) {
+    HWND h = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | style, 0, 0, 10, 10, wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(editFont), TRUE);
+    SendMessageW(h, EM_SETLIMITTEXT, limit, 0);
+    return h;
+}
+void openPassword() {
+    closeModal();
+    modal = Modal::Password;
+    edit1 = makeEdit(ES_PASSWORD, int(kMaxPasswordLength));
+    edit2 = makeEdit(ES_PASSWORD, int(kMaxPasswordLength));
+    SetFocus(edit1);
+    redraw();
+}
+void openPort() {
+    closeModal();
+    modal = Modal::Port;
+    edit1 = makeEdit(ES_NUMBER, 5);
+    SetWindowTextW(edit1, std::to_wstring(m.direct.port).c_str());
+    SendMessageW(edit1, EM_SETSEL, 0, -1);
+    SetFocus(edit1);
+    redraw();
+}
+void confirm(std::wstring title, std::wstring body, std::wstring label, bool danger, Action act) {
+    closeModal();
+    modal = Modal::Confirm;
+    confirmTitle = std::move(title); confirmText = std::move(body); confirmButton = std::move(label);
+    confirmDanger = danger; confirmAction = std::move(act);
+    redraw();
+}
+void applyPasswordChar() {
+    for (HWND h : {edit1, edit2}) if (h) {
+        SendMessageW(h, EM_SETPASSWORDCHAR, showPassword ? 0 : 0x25CF, 0);
+        InvalidateRect(h, nullptr, TRUE);
+    }
+}
+void submitModal() {
+    if (modalBusy) return;
+    auto done = [](const wchar_t* okText) {
+        return [okText](bool ok, std::wstring err) {
+            modalBusy = false;
+            if (ok) { closeModal(); toast(okText); }
+            else { modalError = err; redraw(); }
+        };
+    };
+    if (modal == Modal::Confirm) {
+        auto act = confirmAction;
+        closeModal();
+        if (act) act();
+    } else if (modal == Modal::Password) {
+        auto a = editText(edit1), b = editText(edit2);
+        auto utf = i18n::toUtf8(a);
+        if (utf.size() < kMinPasswordLength) modalError = L"Use at least " + std::to_wstring(kMinPasswordLength) + L" characters.";
+        else if (utf.size() > kMaxPasswordLength) modalError = L"That password is too long.";
+        else if (a != b) modalError = L"The two passwords don't match.";
+        else {
+            modalError.clear(); modalBusy = true;
+            auto d = MutJsonDoc::object();
+            d.root().set("password", utf).set("requirePassword", true);
+            postDirect(d, {}, done(L"Password saved"));
+        }
+        redraw();
+    } else if (modal == Modal::Port) {
+        const int port = _wtoi(editText(edit1).c_str());
+        if (port == m.direct.port && m.direct.error.empty()) { closeModal(); return; }
+        if (port < 1024 || port > 65535) { modalError = L"Enter a number between 1024 and 65535."; redraw(); return; }
+        modalError.clear(); modalBusy = true;
+        auto d = MutJsonDoc::object();
+        d.root().set("port", port);
+        postDirect(d, {}, done(L"Port changed"));
+    }
+}
+void cancelModal() { if (!modalBusy) closeModal(); }
+
+void placeEdit(HWND h, D2D1_RECT_F r) {
+    const float s = GetDpiForWindow(wnd) / 96.0f;
+    RECT now{};
+    GetWindowRect(h, &now);
+    MapWindowPoints(nullptr, wnd, reinterpret_cast<POINT*>(&now), 2);
+    const int x = int(r.left * s), y = int(r.top * s), w = int((r.right - r.left) * s), ht = int((r.bottom - r.top) * s);
+    if (now.left != x || now.top != y || now.right - now.left != w || now.bottom - now.top != ht)
+        SetWindowPos(h, nullptr, x, y, w, ht, SWP_NOZORDER | SWP_NOACTIVATE);
+    if (!IsWindowVisible(h)) ShowWindow(h, SW_SHOWNA);
+}
+void field(const wchar_t* label, HWND h, float x, float y, float w, float rightPad = 0) {
+    TextOpt o; o.size = 13; o.weight = 600;
+    text(label, x, y, w, 20, th.ink, o);
+    auto r = box(x, y + 24, w, 40);
+    const bool focused = GetFocus() == h;
+    fill(r, 8, th.field);
+    stroke(r, 8, focused ? th.accent : th.line, focused ? 2.0f : 1.0f);
+    placeEdit(h, box(x + 12, y + 33, w - 24 - rightPad, 22));
+}
+void drawModal() {
+    hits.clear();
+    rt->FillRectangle(box(0, 0, viewW, viewH), ink(0x000000, th.dark ? .6f : .38f));
+    const float w = std::min(440.0f, viewW - 40), pad = 24, inner = w - pad * 2;
+    TextOpt head; head.size = 18; head.weight = 600;
+    TextOpt sub; sub.size = 13.5f;
+    std::wstring title = confirmTitle, body = confirmText, ok = confirmButton;
+    if (modal == Modal::Password) {
+        title = m.direct.passwordSet ? L"Change password" : L"Set a password";
+        body = L"You'll type this on your phone, tablet or other computer to connect.";
+        if (m.direct.passwordSet) body += L" Devices that are signed in now will be signed out.";
+        ok = modalBusy ? L"Saving\u2026" : L"Save password";
+    } else if (modal == Modal::Port) {
+        title = L"Change port";
+        body = L"The address you open on other devices ends with this number. Connected devices will need the new address.";
+        ok = modalBusy ? L"Applying\u2026" : L"Apply";
+    }
+    const float bodyH = para(body, 0, 0, inner, th.muted, sub, false);
+    const float errH = modalError.empty() ? 0 : para(modalError, 0, 0, inner, th.bad, sub, false) + 10;
+    float h = pad + 26 + 8 + bodyH + 20 + errH + kBtnH + pad;
+    if (modal == Modal::Password) h += 2 * 78 + 30;
+    if (modal == Modal::Port) h += 78;
+    const float x = std::floor((viewW - w) / 2), y = std::floor(std::max(16.0f, (viewH - h) / 2));
+    fill(box(x - 1, y + 4, w + 2, h + 4), 16, 0x000000, .18f);
+    fill(box(x, y, w, h), 14, th.card);
+    stroke(box(x, y, w, h), 14, th.line);
+    float cy = y + pad;
+    text(title, x + pad, cy, inner, 26, th.ink, head);
+    cy += 34;
+    cy += para(body, x + pad, cy, inner, th.muted, sub) + 20;
+    if (modal == Modal::Password) {
+        field(L"New password", edit1, x + pad, cy, inner); cy += 78;
+        field(L"Type it again", edit2, x + pad, cy, inner); cy += 78;
+        auto c = box(x + pad, cy - 2, 18, 18);
+        fill(c, 5, showPassword ? th.accentFill : th.field);
+        if (!showPassword) stroke(c, 5, th.off, 1.4f); else glyph(0xE73E, c.left, c.top, 18, 18, 0xFFFFFF, 11);
+        text(L"Show password", x + pad + 28, cy - 3, 200, 20, th.ink, sub);
+        hit(box(x + pad, cy - 6, 140, 26), L"m.show", [] { showPassword = !showPassword; applyPasswordChar(); redraw(); });
+        cy += 30;
+    } else if (modal == Modal::Port) { field(L"Port (1024 \u2013 65535)", edit1, x + pad, cy, inner); cy += 78; }
+    if (errH > 0) { para(modalError, x + pad, cy - 4, inner, th.bad, sub); cy += errH; }
+    const float okW = buttonWidth(ok), cancelW = buttonWidth(L"Cancel");
+    button(x + w - pad - okW, cy, ok, L"m.ok", modal == Modal::Confirm && confirmDanger ? Btn::Danger : Btn::Primary, submitModal, !modalBusy);
+    button(x + w - pad - okW - 10 - cancelW, cy, L"Cancel", L"m.cancel", Btn::Normal, cancelModal, !modalBusy);
+}
+
+// ---------------------------------------------------------------- page building blocks
+struct Row {
+    enum Kind { None, Toggle, Button } kind = None;
+    std::wstring key; wchar_t icon = 0; std::wstring title, sub;
+    bool on = false; std::wstring label; Btn style = Btn::Normal; Action act; bool enabled = true;
+    UINT32 subColor = 0; bool mono = false;
+};
+float cx, cy, cw; // content cursor
+
+void heading(const wchar_t* title, const wchar_t* sub) {
+    TextOpt o; o.size = 29; o.weight = 600;
+    text(title, cx, cy, cw, 34, th.ink, o);
+    cy += 38;
+    cy += para(sub, cx, cy, cw, th.muted) + 22;
+}
+void section(const wchar_t* s) {
+    TextOpt o; o.size = 17; o.weight = 600;
+    text(s, cx, cy, cw, 24, th.ink, o);
+    cy += 34;
+    rt->FillRectangle(box(cx, cy, cw, 1), ink(th.line));
+}
+void cardBox(float h) {
+    fill(box(cx, cy, cw, h), 12, th.card);
+    stroke(box(cx, cy, cw, h), 12, th.line);
+}
+void rows(const std::vector<Row>& list) {
+    TextOpt ts; ts.size = 14.5f; ts.weight = 600;
+    TextOpt ss; ss.size = 13;
+    std::vector<float> hs;
+    float total = 0;
+    auto controlW = [](const Row& r) { return r.kind == Row::Toggle ? 44.0f : r.kind == Row::Button ? buttonWidth(r.label) : 0.0f; };
+    auto textW = [&](const Row& r) { const float c = controlW(r); return cw - (r.icon ? 36 : 0) - (c > 0 ? c + 20 : 0); };
+    for (auto& r : list) {
+        float h = 32 + 20 + (r.sub.empty() ? 0 : 3 + para(r.sub, 0, 0, textW(r), 0, ss, false));
+        hs.push_back(std::max(h, 64.0f));
+        total += hs.back();
+    }
+    if (page == Page::About) rt->FillRectangle(box(cx, cy, cw, 1), ink(th.line));
+    float y = cy;
+    for (size_t i = 0; i < list.size(); ++i) {
+        const auto& r = list[i];
+        const float h = hs[i], tx = cx + (r.icon ? 36 : 0), c = controlW(r);
+        if (i) rt->FillRectangle(box(cx, y, cw, 1), ink(th.line));
+        if (r.icon) glyph(r.icon, cx, y, 22, h, th.muted, 17);
+        const float subH = r.sub.empty() ? 0 : 3 + para(r.sub, 0, 0, textW(r), 0, ss, false);
+        float ty = y + (h - 20 - subH) / 2;
+        TextOpt t = ts; if (r.mono) t.kind = Mono;
+        text(r.title, tx, ty, textW(r), 20, th.ink, t);
+        if (subH > 0) para(r.sub, tx, ty + 23, textW(r), r.subColor ? r.subColor : th.muted, ss);
+        if (r.kind == Row::Toggle) toggle(cx + cw - c, y + (h - 24) / 2, r.on, r.key, r.act, r.enabled);
+        if (r.kind == Row::Button) button(cx + cw - c, y + (h - kBtnH) / 2, r.label, r.key, r.style, r.act, r.enabled);
+        y += h;
+    }
+    cy += total + 24;
+}
+Row toggleRow(std::wstring key, wchar_t icon, std::wstring title, std::wstring sub, bool on, Action act, bool enabled = true) {
+    Row r; r.kind = Row::Toggle; r.key = std::move(key); r.icon = icon; r.title = std::move(title); r.sub = std::move(sub);
+    r.on = on; r.act = std::move(act); r.enabled = enabled; return r;
+}
+Row buttonRow(std::wstring key, wchar_t icon, std::wstring title, std::wstring sub, std::wstring label, Btn style, Action act, bool enabled = true) {
+    Row r; r.kind = Row::Button; r.key = std::move(key); r.icon = icon; r.title = std::move(title); r.sub = std::move(sub);
+    r.label = std::move(label); r.style = style; r.act = std::move(act); r.enabled = enabled; return r;
+}
+void banner(wchar_t icon, const std::wstring& title, const std::wstring& body, UINT32 color, UINT32 tint,
+            const std::wstring& label = {}, const std::wstring& key = {}, Action act = {}, bool enabled = true) {
+    TextOpt ts; ts.size = 14.5f; ts.weight = 600;
+    TextOpt ss; ss.size = 13;
+    const float bw = label.empty() ? 0 : buttonWidth(label) + 20, tw = cw - 58 - 20 - bw;
+    const float bodyH = para(body, 0, 0, tw, 0, ss, false), h = 16 + 22 + bodyH + 16;
+    fill(box(cx, cy, cw, h), 12, tint);
+    glyph(icon, cx + 18, cy, 26, h, color, 20);
+    text(title, cx + 58, cy + 15, tw, 20, th.ink, ts);
+    para(body, cx + 58, cy + 38, tw, th.ink, ss);
+    if (!label.empty()) button(cx + cw - 20 - (bw - 20), cy + (h - kBtnH) / 2, label, key, Btn::Primary, std::move(act), enabled);
+    cy += h + 16;
+}
+std::wstring duration(int64_t s) {
+    if (s < 60) return L"just now";
+    if (s < 3600) return std::to_wstring(s / 60) + L" min";
+    return std::to_wstring(s / 3600) + L" h " + std::to_wstring(s / 60 % 60) + L" min";
+}
+
+// ---------------------------------------------------------------- pages
+void drawQr(const std::string& url, float x, float y, float size) {
+    static std::string cached;
+    static uint8_t code[MINIQR_BUF_LEN];
+    if (cached != url) {
+        cached = url;
+        if (!miniqr_encode(reinterpret_cast<const uint8_t*>(url.data()), url.size(), code)) code[0] = 0;
+    }
+    fill(box(x, y, size, size), 10, 0xFFFFFF);
+    if (!th.dark) stroke(box(x, y, size, size), 10, th.line);
+    const int n = miniqr_getSize(code);
+    if (n <= 0) return;
+    const float s = GetDpiForWindow(wnd) / 96.0f, cell = std::max(1.0f, std::floor((size - 20) * s / n)) / s;
+    const float ox = std::round((x + (size - cell * n) / 2) * s) / s, oy = std::round((y + (size - cell * n) / 2) * s) / s;
+    rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+    ink(0x111111);
+    for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i)
+        if (miniqr_getModule(code, i, j)) rt->FillRectangle(box(ox + i * cell, oy + j * cell, cell, cell), brush.Get());
+    rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+}
+const Address* currentAddress() {
+    auto& list = m.direct.addresses;
+    for (auto& a : list) if (i18n::toUtf8(a.address) == selectedAddress) return &a;
+    return list.empty() ? nullptr : &list.front();
+}
+
+void pageDashboard() {
+    auto& d = m.direct;
+    const bool needPw = d.requirePassword && !d.passwordSet, noNet = d.addresses.empty(), bad = !d.error.empty();
+    const bool ready = d.enabled && !needPw && !noNet && !bad;
+    TextOpt large; large.size = 30; large.weight = 600;
+    TextOpt label; label.size = 14; label.weight = 600;
+    TextOpt detail; detail.size = 13;
+    text(m.name.empty() ? i18n::toWide(deviceName()) : m.name, cx, cy, cw - 210, 42, th.ink, large);
+    text(L"Remote access", cx + cw - 174, cy, 120, 42, th.ink, label);
+    toggle(cx + cw - 44, cy + 9, d.enabled, L"d.master", [&d] { setFlag("enabled", d.enabled, !d.enabled); });
+    cy += 46;
+    const auto status = !d.enabled ? L"Access is off" : bad ? L"Connection error" : noNet ? L"Offline" :
+                        needPw ? L"Setup required" : m.devices.empty() ? L"Ready to connect" : L"Sharing this screen";
+    rt->FillEllipse({{cx + 5, cy + 10}, 4, 4}, ink(ready ? th.good : bad ? th.bad : d.enabled ? th.warn : th.off));
+    text(status, cx + 18, cy, cw - 24, 20, th.muted);
+    cy += 46;
+    if (!d.enabled)
+        banner(0xE7E8, L"Remote access is off", L"Turn on remote access above to connect from another device.", th.muted, th.hover,
+               L"", L"", {});
+    else if (bad)
+        banner(0xE7BA, L"Remote access couldn't start", d.error, th.bad, th.badTint, L"Change port", L"d.port", openPort);
+    else if (noNet)
+        banner(0xE701, L"No network connection", L"Connect this PC to Wi-Fi or Ethernet.", th.warn, th.warnTint, L"", L"", {});
+    if (d.enabled && needPw)
+        banner(0xE72E, L"Set your connection password", L"Use this password to sign in from your other devices.",
+               th.accent, th.tint, L"Set password", L"d.pw", openPassword);
+
+    if (d.enabled && !m.firewallOpen)
+        banner(0xE7BA, L"Windows Firewall may be blocking other devices", L"Allow LanRemote once so phones and computers on your network can reach this PC.",
+               th.warn, th.warnTint, elevatedBusy ? L"Waiting\u2026" : L"Allow access", L"d.fw", allowFirewall, !elevatedBusy);
+    if (d.enabled && !d.requirePassword)
+        banner(0xE785, L"Connecting without a password", L"Anyone on your network can see and control this PC.", th.warn, th.warnTint,
+               L"Turn on password", L"d.reqpw", [&d] { if (d.passwordSet) setFlag("requirePassword", d.requirePassword, true); else openPassword(); });
+
+    if (d.enabled && !noNet && !bad) {
+        auto* a = currentAddress();
+        const std::wstring url = a->url;
+        const bool many = d.addresses.size() > 1;
+        const size_t shown = std::min<size_t>(d.addresses.size(), 4);
+        const float qr = cw < 590 ? 140.0f : 164.0f;
+        const float pad = cw < 590 ? 20.0f : 28.0f;
+        const float h = qr + 2 * pad;
+        const float left = cx + pad, qrX = cx + cw - pad - qr;
+        const float lw = qrX - left - 24;
+        const float center = cy + h / 2;
+        fill(box(cx, cy, cw, h), 14, th.dark ? 0x16333A : 0x12343C);
+        glyph(0xE701, left, center - 77, 18, 22, 0x81DFCC, 15);
+        text(a->label, left + 26, center - 77, lw - 26, 22, 0xB1DAD6, label);
+        TextOpt mono; mono.kind = Mono; mono.weight = 600; mono.size = 25;
+        while (mono.size > 13 && textWidth(url, mono) > lw) mono.size -= 1;
+        text(url, left, center - 48, lw, 34, 0xFFFFFF, mono);
+        text(L"Scan the QR code or open this address.", left, center - 9, lw, 22, 0xC4DAD9, detail);
+        const float by = center + 34;
+        const float bw = buttonWidth(L"Copy address", 0xE8C8);
+        const auto copy = box(left, by, bw, kBtnH);
+        fill(copy, 7, hot(L"d.copy") ? 0xACF2E5 : 0x7DE3CE);
+        glyph(0xE8C8, left + 13, by, 18, kBtnH, 0x0F332F, 15);
+        text(L"Copy address", left + 38, by, bw - 40, kBtnH, 0x0F332F, label);
+        hit(copy, L"d.copy", [url] { copyText(url); });
+        const auto open = box(left + bw + 10, by, 112, kBtnH);
+        if (hot(L"d.open")) fill(open, 7, 0x30515A);
+        stroke(open, 7, 0x52777B);
+        glyph(0xE8A7, open.left + 12, by, 16, kBtnH, 0xE2F4F2, 14);
+        text(L"Open here", open.left + 36, by, 76, kBtnH, 0xF2FBFA, label);
+        hit(open, L"d.open", [url] { ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL); });
+        drawQr(i18n::toUtf8(url), qrX, cy + pad, qr);
+        cy += h + 24;
+        if (many) {
+            section(L"Choose a network address");
+            for (size_t i = 0; i < shown; ++i) {
+                const auto& ad = d.addresses[i];
+                const std::wstring key = L"d.addr" + std::to_wstring(i);
+                const bool sel = &ad == a;
+                const auto r = box(cx, cy, cw, 38);
+                if (hot(key)) fill(r, 5, th.hover);
+                rt->DrawEllipse({{cx + 12, cy + 19}, 7, 7}, ink(sel ? th.accent : th.off), 1.6f);
+                if (sel) rt->FillEllipse({{cx + 12, cy + 19}, 4, 4}, ink(th.accent));
+                mono.size = 14;
+                text(ad.address, cx + 34, cy, 160, 38, th.ink, mono);
+                text(ad.label, cx + 204, cy, cw - 204, 38, th.muted);
+                hit(r, key, [id = i18n::toUtf8(ad.address)] { selectedAddress = id; redraw(); });
+                cy += 38;
+            }
+            cy += 20;
+        }
+        section(L"Session controls");
+        rows({
+            toggleRow(L"d.input", 0xE962, L"Mouse and keyboard", d.allowInput ? L"Connected devices can control this PC." : L"Remote input is off.",
+                      d.allowInput, [&d] { setFlag("allowInput", d.allowInput, !d.allowInput); }),
+            buttonRow(L"d.security", 0xE72E, L"Security", d.requirePassword ? (needPw ? L"Waiting for a password." : L"Password required for new devices.") : L"Anyone on the network can connect.",
+                      L"Manage", Btn::Normal, [] { page = Page::Security; scrollY = 0; redraw(); })
+        });
+    }
+
+    section(L"Connected devices");
+    if (m.devices.empty()) {
+        glyph(0xE8EA, cx, cy, 22, 60, th.muted, 17);
+        text(L"No devices connected", cx + 36, cy, cw - 36, 60, th.muted);
+        cy += 64;
+    } else {
+        std::vector<Row> list;
+        for (auto& dev : m.devices) {
+            std::wstring info = dev.state == "connected" || dev.seconds > 0 ? L"Connected " + duration(dev.seconds) : L"Connecting\u2026";
+            if (dev.width > 0) info += L"  \u00B7  " + std::to_wstring(dev.width) + L"\u00D7" + std::to_wstring(dev.height);
+            if (dev.fps > 0) info += L"  \u00B7  " + std::to_wstring(dev.fps) + L" fps";
+            auto id = dev.id;
+            list.push_back(buttonRow(L"kick." + i18n::toWide(id), 0xE8EA, dev.owner, info, L"Disconnect", Btn::Danger, [id] {
+                auto b = MutJsonDoc::object(); b.root().set("id", id);
+                postLocal(L"POST", L"/api/kick", b.dump(), L"Device disconnected");
+            }));
+        }
+        rows(list);
+        if (m.devices.size() > 1) {
+            cy -= 12;
+            button(cx, cy, L"Disconnect all", L"d.kickall", Btn::Danger, [] { postLocal(L"POST", L"/api/kick", R"({"all":true})", L"All devices disconnected"); });
+            cy += kBtnH + 24;
+        }
+    }
+}
+
+void manageTrust(std::string action, std::string id = {}) {
+    auto b = MutJsonDoc::object();
+    b.root().set("action", action).set("id", id);
+    postLocal(L"POST", L"/api/trust/manage", b.dump(),
+              action == "approve" ? L"Device trusted" : action == "revoke" ? L"Trust revoked" : L"");
+}
+
+std::wstring deviceCode(const std::string& id) {
+    auto code = i18n::toWide(id.substr(0, 12));
+    for (auto& c : code) if (c >= L'a' && c <= L'f') c -= 32;
+    if (code.size() == 12) { code.insert(8, L" "); code.insert(4, L" "); }
+    return code;
+}
+
+void pageSecurity() {
+    auto& d = m.direct;
+    heading(L"Security", L"Choose who can connect and what they're allowed to do.");
+    section(L"Sign-in");
+    rows({
+        buttonRow(L"s.pw", 0xE72E, L"Connection password", d.passwordSet ? L"A password is set. You'll be asked for it on new devices." : L"No password yet. Nobody can connect until you set one.",
+                  d.passwordSet ? L"Change" : L"Set password", d.passwordSet ? Btn::Normal : Btn::Primary, openPassword),
+        toggleRow(L"s.req", 0xE8D7, L"Require a password", d.requirePassword ? L"Recommended. Devices must sign in before they see your screen." : L"Off: anyone on your network can control this PC.",
+                  d.requirePassword, [&d] {
+                      if (!d.requirePassword) { if (d.passwordSet) setFlag("requirePassword", d.requirePassword, true); else openPassword(); return; }
+                      confirm(L"Turn off the password?", L"Anyone connected to your network, including guests on your Wi-Fi, will be able to see and control this PC.",
+                              L"Turn off password", true, [&d] { setFlag("requirePassword", d.requirePassword, false); });
+                  }),
+        buttonRow(L"s.out", 0xF3B1, L"Sign out all devices", L"Ends current sessions. Trusted devices can sign in again.", L"Sign out all", Btn::Danger, [] {
+            confirm(L"Sign out all devices?", L"All sessions will end. Trusted devices keep their approval.", L"Sign out all", true, [] {
+                auto b = MutJsonDoc::object(); b.root().set("signOutAll", true);
+                postDirect(b, L"All devices signed out");
+            });
+        }),
+    });
+    section(L"Trusted devices");
+    std::vector<Row> devices;
+    if (!d.pairSeconds) {
+        const bool ready = d.enabled && d.passwordSet && d.requirePassword;
+        devices.push_back(buttonRow(L"trust.begin", 0xE8EA, L"Add trusted device",
+            !ready ? L"Enable remote access and require a password first." :
+            !m.devices.empty() ? L"Disconnect all viewers before pairing." : L"Allow a phone or browser to connect without a password.",
+            L"Add device", Btn::Primary, [] { manageTrust("begin"); }, ready && m.devices.empty()));
+    } else {
+        devices.push_back(buttonRow(L"trust.stop", 0xE823, L"Pairing open for " + std::to_wstring(d.pairSeconds) + L"s",
+            L"Choose Pair with PC on the sign-in screen. Viewing is paused.", L"Cancel", Btn::Normal, [] { manageTrust("cancel"); }));
+        if (!d.pending.id.empty()) {
+            auto code = deviceCode(d.pending.id);
+            devices.push_back(buttonRow(L"trust.approve", 0xE73E, L"Match code  " + code, d.pending.name, L"Review", Btn::Primary,
+                [id=d.pending.id, code] {
+                    confirm(L"Trust this device?", L"Only approve if " + code + L" appears on your device. It will be able to connect without the password.",
+                            L"Approve", false, [id] { manageTrust("approve", id); });
+                }));
+        }
+    }
+    for (const auto& item : d.trusted) {
+        auto code = deviceCode(item.id);
+        devices.push_back(buttonRow(L"trust." + code, 0xE8EA, item.name, code, L"Revoke", Btn::Danger,
+            [id=item.id, code] {
+                confirm(L"Revoke trust?", L"Disconnect sessions signed in with " + code + L" and require the password next time.",
+                        L"Revoke", true, [id] { manageTrust("revoke", id); });
+            }));
+    }
+    rows(devices);
+    section(L"Device permissions");
+    rows({
+        toggleRow(L"s.input", 0xE962, L"Control mouse and keyboard", d.allowInput ? L"Devices can click and type on this PC." : L"View only: devices can watch but not control.", d.allowInput,
+                  [&d] { setFlag("allowInput", d.allowInput, !d.allowInput); }),
+        toggleRow(L"s.clip", 0xE77F, L"Share the clipboard", L"Copy on one device and paste on the other.", d.allowClipboard, [&d] { setFlag("allowClipboard", d.allowClipboard, !d.allowClipboard); }),
+        toggleRow(L"s.files", 0xE8B7, L"Transfer files", L"Send files to this PC and download from it.", d.allowFiles, [&d] { setFlag("allowFiles", d.allowFiles, !d.allowFiles); }),
+    });
+}
+
+void pageMesh() {
+    auto& d = m.direct;
+    const bool ready = d.requirePassword && d.passwordSet && d.enabled;
+    const bool idle = m.devices.empty();
+    heading(L"Cloudflare Mesh", L"Remote access for paired phones. Local connections work independently.");
+    auto adapter = std::find_if(d.addresses.begin(), d.addresses.end(), [](const Address& a) {
+        return a.label.starts_with(L"Cloudflare Mesh");
+    });
+    section(L"Connection");
+    rows({
+        toggleRow(L"mesh.on", 0xE753, L"Allow Mesh connections",
+            !ready ? L"Enable access and require a password in Security first." :
+            d.meshEnabled ? L"Turn off to end all Mesh sessions immediately." : L"Only devices you approve below can connect remotely.",
+            d.meshEnabled, [&d] { setFlag("meshEnabled", d.meshEnabled, !d.meshEnabled); }, d.meshEnabled || (ready && idle)),
+        adapter == d.addresses.end() ?
+            buttonRow(L"mesh.help", 0xE968, L"Connect Cloudflare One", L"Enroll the PC and phone in the same team. Use the default Mesh range.",
+                L"Setup guide", Btn::Normal, [] {
+                    ShellExecuteW(nullptr, L"open", L"https://developers.cloudflare.com/cloudflare-one/setup/replace-vpn/device-to-device/", nullptr, nullptr, SW_SHOWNORMAL);
+                }) :
+            buttonRow(L"mesh.copy", 0xE968, adapter->url, L"On Android, edit the saved PC and enter this Mesh address.",
+                L"Copy", Btn::Normal, [url=adapter->url] { copyText(url); })
+    });
+    section(L"Remote permissions");
+    auto permission = [](bool allowed, const wchar_t* detail) -> std::wstring {
+        return allowed ? detail : L"Blocked for all connections in Security.";
+    };
+    rows({
+        toggleRow(L"mesh.input", 0xE962, L"Mouse and keyboard", permission(d.allowInput,L"Leave off for view-only access."), d.meshInput,
+            [&d] { setFlag("meshInput", d.meshInput, !d.meshInput); }, d.meshInput || (idle && d.allowInput)),
+        toggleRow(L"mesh.audio", 0xE767, L"PC sound", L"Turning off sound ends current Mesh sessions.", d.meshAudio,
+            [&d] { setFlag("meshAudio", d.meshAudio, !d.meshAudio); }, d.meshAudio || idle),
+        toggleRow(L"mesh.clip", 0xE77F, L"Clipboard", permission(d.allowClipboard,L"Allow clipboard sharing over Mesh."), d.meshClipboard,
+            [&d] { setFlag("meshClipboard", d.meshClipboard, !d.meshClipboard); }, d.meshClipboard || (idle && d.allowClipboard)),
+        toggleRow(L"mesh.files", 0xE8B7, L"File transfers", permission(d.allowFiles,L"Allow uploads and downloads over Mesh."), d.meshFiles,
+            [&d] { setFlag("meshFiles", d.meshFiles, !d.meshFiles); }, d.meshFiles || (idle && d.allowFiles))
+    });
+    section(L"Device access");
+    if (!idle) { Row r; r.title = L"Disconnect viewers before granting more access."; rows({r}); }
+    std::vector<Row> devices;
+    for (const auto& item : d.trusted) {
+        auto code = deviceCode(item.id);
+        devices.push_back(toggleRow(L"mesh." + code, 0xE8EA, item.name, code + (item.mesh ? L"   Allowed" : L"   Local only"), item.mesh,
+            [id=item.id, code, on=item.mesh] {
+                if (on) manageTrust("blockMesh", id);
+                else confirm(L"Allow remote access?", L"The device with code " + code + L" can connect over Mesh with the permissions above.",
+                             L"Allow", false, [id] { manageTrust("grantMesh", id); });
+            }, item.mesh || (ready && idle)));
+    }
+    if (devices.empty()) devices.push_back(buttonRow(L"mesh.pair", 0xE72E, L"Pair on your local network first",
+        L"Add a trusted device in Security, then grant access here.", L"Security", Btn::Normal, [] { page = Page::Security; scrollY = 0; redraw(); }));
+    rows(devices);
+}
+
+void pageNetwork() {
+    auto& d = m.direct;
+    heading(L"Network", L"How other devices find and reach this PC.");
+    if (!d.error.empty()) banner(0xE7BA, L"Remote access couldn't start", d.error, th.bad, th.badTint, L"Change port", L"n.fix", openPort);
+    section(L"Connection");
+    rows({
+        buttonRow(L"n.port", 0xE839, L"Port " + std::to_wstring(d.port), L"Changing the port also changes the connection address.", L"Change", Btn::Normal, openPort),
+        toggleRow(L"n.disc", 0xE701, L"Network discovery", L"Show this PC in Nearby computers on Android.", d.discoverable,
+                  [&d] { setFlag("discoverable", d.discoverable, !d.discoverable); }),
+        m.firewallOpen ? [] { Row r; r.icon = 0xEA18; r.title = L"Windows Firewall"; r.sub = L"LanRemote is allowed."; return r; }()
+                       : buttonRow(L"n.fw", 0xEA18, L"Windows Firewall", L"Other devices may be blocked until you allow LanRemote.", elevatedBusy ? L"Waiting\u2026" : L"Allow access",
+                                   Btn::Primary, allowFirewall, !elevatedBusy),
+    });
+    section(L"Network addresses");
+    if (d.addresses.empty()) { cardBox(64); text(L"Not connected to a network.", cx + 20, cy, cw - 40, 64, th.muted); cy += 88; return; }
+    std::vector<Row> list;
+    for (size_t i = 0; i < d.addresses.size(); ++i) {
+        auto& a = d.addresses[i];
+        auto r = buttonRow(L"n.a" + std::to_wstring(i), 0, a.url, a.label, L"Copy", Btn::Normal, [url = a.url] { copyText(url); });
+        r.mono = true;
+        list.push_back(r);
+    }
+    rows(list);
+}
+
+void installDriver() {
+    vddBusy = true;
+    vddStage = L"Downloading the driver\u2026";
+    redraw();
+    HWND owner = wnd;
+    background([owner] {
+        auto res = vdd::downloadAndInstallDriver(owner, 1920, 1080, true, [](const std::string& stage) {
+            std::wstring s = stage == "downloading" ? L"Downloading the driver\u2026" : stage == "verifying" ? L"Checking the download\u2026" : L"Installing\u2026";
+            post([s] { vddStage = s; redraw(); });
+        });
+        post([res] {
+            vddBusy = false;
+            if (res.ok) toast(L"Virtual display added");
+            else if (!res.cancelled) toast(res.error.empty() ? L"Could not install the virtual display." : i18n::toWide(res.error), true);
+            refresh();
+            redraw();
+        });
+    });
+}
+void pageDisplay() {
+    heading(L"Display", L"Screens you can view from other devices.");
+    section(L"Monitors");
+    std::vector<Row> list;
+    bool hasVirtual = false;
+    for (auto& s : m.screens) {
+        Row r;
+        r.icon = 0xE7F4;
+        r.title = s.name;
+        r.sub = std::to_wstring(s.width) + L" \u00D7 " + std::to_wstring(s.height);
+        if (s.hz > 0) r.sub += L"  \u00B7  " + std::to_wstring(s.hz) + L" Hz";
+        if (s.primary) r.sub += L"  \u00B7  Main display";
+        hasVirtual |= s.isVirtual;
+        list.push_back(r);
+    }
+    if (list.empty()) { Row r; r.icon = 0xE7F4; r.title = L"No screens detected"; r.sub = L"Add a virtual display to use this PC without a monitor."; list.push_back(r); }
+    rows(list);
+    section(L"Virtual display");
+    const std::wstring sub = vddBusy ? vddStage : hasVirtual ? L"An extra screen that exists only for remote viewing." :
+        L"An extra screen for remote viewing. Useful when no monitor is plugged in.";
+    rows({hasVirtual ? buttonRow(L"v.rm", 0xE7F4, L"Virtual display is on", sub, L"Remove", Btn::Danger, [] { postLocal(L"DELETE", L"/api/displays/virtual", {}, L"Virtual display removed"); })
+                     : buttonRow(L"v.add", 0xE710, L"Add a virtual display", sub, vddBusy ? L"Working\u2026" : L"Add", Btn::Normal, [] {
+                           if (m.vddInstalled) { postLocal(L"POST", L"/api/displays", R"({"width":1920,"height":1080})", L"Virtual display added"); return; }
+                           confirm(L"Download the display driver?",
+                                   L"This needs the open-source Virtual Display Driver, downloaded once from GitHub. It's the only time LanRemote uses the internet. Windows will ask for permission.",
+                                   L"Download and install", false, installDriver);
+                       }, !vddBusy)});
+}
+
+void pageGeneral() {
+    heading(L"General", L"Startup and how LanRemote runs on this PC.");
+    section(L"Startup");
+    rows({
+        toggleRow(L"g.auto", 0xE7E8, L"Start with Windows", L"LanRemote starts in the background when you sign in.", m.autostart, [] {
+            m.autostart = !m.autostart;
+            auto b = MutJsonDoc::object(); b.root().set("launchAtLogin", m.autostart);
+            postLocal(L"POST", L"/api/settings", b.dump(), {});
+            redraw();
+        }),
+        toggleRow(L"g.unlock", 0xE785, L"Use the lock screen and admin prompts", elevatedBusy ? L"Waiting for Windows\u2026" :
+                  L"Runs as a Windows service so you can connect before signing in. Windows will ask for permission.", m.remoteUnlock, [] {
+            const bool on = !m.remoteUnlock;
+            elevated(on ? L"--install-service" : L"--uninstall-service", [on](DWORD code) {
+                if (code == 0) { m.remoteUnlock = on; launch(L"--tray"); }
+                else if (code != ERROR_CANCELLED) toast(L"Windows could not change the service.", true);
+            });
+        }, !elevatedBusy),
+    });
+    section(L"Application");
+    rows({buttonRow(L"g.quit", 0xE711, L"Quit LanRemote", L"Stops remote access until you open LanRemote again.", L"Quit", Btn::Danger, [] {
+        confirm(L"Quit LanRemote?", m.devices.empty() ? L"Other devices won't be able to connect until you open it again." : L"Connected devices will be disconnected.",
+                L"Quit", true, [] {
+                    if (HWND host = FindWindowW(L"LanRemoteHost", nullptr)) PostMessageW(host, WM_CLOSE, 0, 0);
+                    DestroyWindow(wnd);
+                });
+    })});
+}
+
+void pageAbout() {
+    heading(L"About", L"LanRemote works entirely on your local network.");
+    Row v; v.icon = 0xE946; v.title = L"LanRemote " + (m.version.empty() ? i18n::toWide(appinfo::currentVersion()) : m.version); v.sub = L"Remote desktop for your own network.";
+    Row p; p.icon = 0xEA18; p.title = L"Local connections"; p.sub = L"Screen sharing works directly between devices. Use a trusted network because sign-in uses HTTP.";
+    rows({v, p, buttonRow(L"a.src", 0xE8A5, L"Open-source licence", L"AGPL-3.0. Based on TailRemote by LewisOrton and contributors.", L"Original project", Btn::Normal,
+                          [] { ShellExecuteW(nullptr, L"open", L"https://github.com/LewisOrton/tailremote", nullptr, nullptr, SW_SHOWNORMAL); })});
+}
+
+void pageOffline() {
+    const float mid = std::max(60.0f, viewH / 2 - 120);
+    TextOpt big; big.size = 22; big.weight = 600; big.align = DWRITE_TEXT_ALIGNMENT_CENTER;
+    TextOpt sub; sub.align = DWRITE_TEXT_ALIGNMENT_CENTER;
+    fill(box(cx + cw / 2 - 34, mid, 68, 68), 34, th.hover);
+    glyph(0xE7E8, cx + cw / 2 - 34, mid, 68, 68, th.muted, 28);
+    text(starting ? L"Starting LanRemote\u2026" : L"LanRemote isn't running", cx, mid + 86, cw, 32, th.ink, big);
+    text(L"Start it to let your other devices connect to this PC.", cx, mid + 120, cw, 22, th.muted, sub);
+    const float w = buttonWidth(L"Start LanRemote");
+    button(cx + (cw - w) / 2, mid + 162, L"Start LanRemote", L"o.start", Btn::Primary, [] { starting = true; launch(L"--tray"); redraw(); }, !starting);
+}
+
+// ---------------------------------------------------------------- frame
+struct NavItem { Page p; wchar_t icon; const wchar_t* label; };
+constexpr NavItem kNav[] = {{Page::Dashboard, 0xE80F, L"Dashboard"}, {Page::Security, 0xE72E, L"Security"}, {Page::Mesh, 0xE753, L"Cloudflare Mesh"}, {Page::Network, 0xE968, L"Network"},
+                            {Page::Display, 0xE7F4, L"Display"}, {Page::General, 0xE713, L"General"}, {Page::About, 0xE946, L"About"}};
+void drawSidebar() {
+    rt->FillRectangle(box(0, 0, kSidebarW, viewH), ink(th.side));
+    rt->FillRectangle(box(kSidebarW - 1, 0, 1, viewH), ink(th.line));
+    stroke(box(21, 29, 25, 17), 3, th.accent, 2);
+    fill(box(30, 49, 9, 2), 1, th.accent);
+    fill(box(36, 35, 14, 21), 3, th.side);
+    stroke(box(38, 37, 11, 17), 2, th.accent, 2);
+    TextOpt o; o.size = 18; o.weight = 600;
+    text(L"LanRemote", 61, 23, kSidebarW - 67, 36, th.ink, o);
+    float y = 88;
+    for (auto& n : kNav) {
+        const std::wstring key = std::wstring(L"nav.") + n.label;
+        const bool sel = page == n.p && m.reachable;
+        auto r = box(10, y, kSidebarW - 20, 40);
+        if (sel) fill(r, 7, th.tint); else if (hot(key)) fill(r, 7, th.hover);
+
+        glyph(n.icon, 22, y, 22, 40, sel ? th.accent : th.muted, 16);
+        TextOpt t; t.weight = sel ? 600 : 400;
+        text(n.label, 56, y, kSidebarW - 80, 40, sel ? th.accent : th.ink, t);
+        hit(r, key, [p = n.p] { page = p; scrollY = 0; redraw(); });
+        y += 46;
+    }
+    const bool on = m.reachable && m.direct.enabled && !m.direct.addresses.empty() && m.direct.error.empty() && !(m.direct.requirePassword && !m.direct.passwordSet);
+    const float by = viewH - 60;
+    if (by > y) {
+        rt->FillRectangle(box(18, by - 6, kSidebarW - 36, 1), ink(th.line));
+        TextOpt nm; nm.size = 13.5f; nm.weight = 600;
+        TextOpt st; st.size = 12.5f;
+        text(m.name.empty() ? i18n::toWide(deviceName()) : m.name, 20, by + 6, kSidebarW - 40, 20, th.ink, nm);
+        rt->FillEllipse({{25, by + 37}, 4, 4}, ink(on ? th.good : th.off));
+        std::wstring s = !m.loaded ? L"Connecting\u2026" : !m.reachable ? L"Not running" : !m.direct.enabled ? L"Remote access off" : !on ? L"Needs attention" :
+            m.devices.empty() ? L"Ready" : std::to_wstring(m.devices.size()) + (m.devices.size() == 1 ? L" device connected" : L" devices connected");
+        text(s, 37, by + 27, kSidebarW - 50, 20, th.muted, st);
+    }
+}
+float maxScroll() { return std::max(0.0f, contentH - viewH); }
+void drawFrame() {
+    hits.clear();
+    rt->Clear(D2D1::ColorF(th.bg));
+    const float area = viewW - kSidebarW;
+    cw = std::min(760.0f, area - 64);
+    cx = std::floor(kSidebarW + (area - cw) / 2);
+    cy = 28 - scrollY;
+    if (!m.loaded) { /* first poll still running */ }
+    else if (!m.reachable) pageOffline();
+    else switch (page) {
+        case Page::Dashboard: pageDashboard(); break;
+        case Page::Security: pageSecurity(); break;
+        case Page::Mesh: pageMesh(); break;
+        case Page::Network: pageNetwork(); break;
+        case Page::Display: pageDisplay(); break;
+        case Page::General: pageGeneral(); break;
+        case Page::About: pageAbout(); break;
+    }
+    contentH = m.reachable ? cy + scrollY + 8 : 0;
+    if (maxScroll() > 0) {
+        const float track = viewH - 8, th_ = std::max(36.0f, track * viewH / contentH), ty = 4 + (track - th_) * scrollY / maxScroll();
+        fill(box(viewW - 10, ty, 6, th_), 3, th.off, draggingScroll || mouseX > viewW - 16 ? .95f : .6f);
+    }
+    drawSidebar();
+    if (modal != Modal::None) drawModal();
+    if (!toastText.empty()) {
+        TextOpt o; o.size = 13.5f; o.weight = 600;
+        const float tw = std::min(textWidth(toastText, o), viewW - kSidebarW - 100), w = tw + 58, x = kSidebarW + (viewW - kSidebarW - w) / 2, y = viewH - 62;
+        fill(box(x, y, w, 42), 10, th.dark ? 0x353A47 : 0x262B38);
+        glyph(toastError ? 0xE7BA : 0xE73E, x + 14, y, 20, 42, toastError ? 0xFFB3BE : 0x7FE3AC, 15);
+        text(toastText, x + 42, y, tw + 2, 42, 0xFFFFFF, o);
+    }
+}
+std::wstring keyAt(float x, float y) {
+    for (size_t i = hits.size(); i-- > 0;) if (inside(hits[i].r, x, y)) return hits[i].key;
+    return {};
+}
+void paint() {
+    RECT rc{};
+    GetClientRect(wnd, &rc);
+    const UINT dpi = GetDpiForWindow(wnd);
+    if (rc.right <= 0 || rc.bottom <= 0) return;
+    if (!rt) {
+        auto props = D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_DEFAULT, D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), float(dpi), float(dpi));
+        if (FAILED(d2d->CreateHwndRenderTarget(props, D2D1::HwndRenderTargetProperties(wnd, D2D1::SizeU(rc.right, rc.bottom)), &rt))) return;
+        rt->CreateSolidColorBrush(D2D1::ColorF(0), &brush);
+    }
+    viewW = rc.right * 96.0f / dpi;
+    viewH = rc.bottom * 96.0f / dpi;
+    rt->BeginDraw();
+    drawFrame();
+    if (scrollY > maxScroll()) { scrollY = maxScroll(); drawFrame(); }
+    if (rt->EndDraw() == D2DERR_RECREATE_TARGET) { brush.Reset(); rt.Reset(); redraw(); }
+    // Layout may have moved under a still cursor.
+    if (auto k = keyAt(mouseX, mouseY); k != hotKey && pressedKey.empty()) { hotKey = k; redraw(); }
+}
+void scrollTo(float y) { scrollY = std::clamp(y, 0.0f, maxScroll()); redraw(); }
+void activate(const std::wstring& key) {
+    for (auto& h : hits) if (h.key == key) { auto act = h.act; act(); return; }
+}
+void moveFocus(int dir) {
+    if (hits.empty()) return;
+    int idx = -1;
+    for (size_t i = 0; i < hits.size(); ++i) if (hits[i].key == focusKey) idx = int(i);
+    const int n = int(hits.size());
+    idx = idx < 0 ? (dir > 0 ? 0 : n - 1) : (idx + dir + n) % n;
+    focusKey = hits[idx].key;
+    showFocus = true;
+    auto r = hits[idx].r;
+    if (modal == Modal::None && r.left > kSidebarW) {
+        if (r.bottom > viewH - 20) scrollTo(scrollY + r.bottom - viewH + 40);
+        else if (r.top < 20) scrollTo(scrollY + r.top - 40);
+    }
+    redraw();
+}
+void rebuildEditFont() {
+    if (editFont) DeleteObject(editFont);
+    editFont = CreateFontW(-MulDiv(15, GetDpiForWindow(wnd), 96), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    for (HWND h : {edit1, edit2}) if (h) SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(editFont), TRUE);
+}
+SIZE minSize(UINT dpi) { return {MulDiv(800, dpi, 96), MulDiv(560, dpi, 96)}; }
+
+LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
+    switch (msg) {
+    case WM_CREATE:
+        wnd = w;
+        loadTheme();
+        rebuildEditFont();
+        SetTimer(w, kPollTimer, 1500, nullptr);
+        refresh();
+        return 0;
+    case kRunMsg: {
+        std::unique_ptr<Action> fn(reinterpret_cast<Action*>(b));
+        (*fn)();
+        return 0;
+    }
+    case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(w, &ps); paint(); EndPaint(w, &ps); return 0; }
+    case WM_ERASEBKGND: return 1;
+    case WM_SIZE:
+        if (rt) rt->Resize(D2D1::SizeU(LOWORD(b), HIWORD(b)));
+        redraw();
+        return 0;
+    case WM_GETMINMAXINFO: {
+        auto s = minSize(GetDpiForWindow(w));
+        reinterpret_cast<MINMAXINFO*>(b)->ptMinTrackSize = {s.cx, s.cy};
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        auto* r = reinterpret_cast<RECT*>(b);
+        if (rt) rt->SetDpi(float(LOWORD(a)), float(LOWORD(a)));
+        SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        rebuildEditFont();
+        redraw();
+        return 0;
+    }
+    case WM_SETTINGCHANGE: loadTheme(); redraw(); return 0;
+    case WM_TIMER:
+        if (a == kPollTimer && !IsIconic(w)) refresh();
+        if (a == kToastTimer) { KillTimer(w, kToastTimer); toastText.clear(); redraw(); }
+        if (a == kAnimTimer) {
+            bool moving = false;
+            for (auto& an : anims) {
+                const float d = an.target - an.value;
+                if (std::fabs(d) < .02f) an.value = an.target; else { an.value += d * .3f; moving = true; }
+            }
+            if (!moving) KillTimer(w, kAnimTimer);
+            redraw();
+        }
+        return 0;
+    case WM_MOUSEMOVE: {
+        const float s = 96.0f / GetDpiForWindow(w);
+        mouseX = GET_X_LPARAM(b) * s; mouseY = GET_Y_LPARAM(b) * s;
+        if (!trackingMouse) { TRACKMOUSEEVENT t{sizeof t, TME_LEAVE, w, 0}; trackingMouse = TrackMouseEvent(&t); }
+        if (draggingScroll) {
+            const float track = viewH - 8, thumb = std::max(36.0f, track * viewH / std::max(contentH, 1.0f));
+            if (track > thumb) scrollTo(dragStartScroll + (mouseY - dragStartY) * maxScroll() / (track - thumb));
+            return 0;
+        }
+        if (auto k = keyAt(mouseX, mouseY); k != hotKey) { hotKey = k; redraw(); }
+        return 0;
+    }
+    case WM_MOUSELEAVE: trackingMouse = false; mouseX = mouseY = -1; hotKey.clear(); redraw(); return 0;
+    case WM_SETCURSOR:
+        if (LOWORD(b) == HTCLIENT && HWND(a) == w) { SetCursor(LoadCursorW(nullptr, hotKey.empty() ? IDC_ARROW : IDC_HAND)); return TRUE; }
+        break;
+    case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
+        showFocus = false;
+        SetCapture(w);
+        if (modal == Modal::None && maxScroll() > 0 && mouseX > viewW - 16) { draggingScroll = true; dragStartY = mouseY; dragStartScroll = scrollY; }
+        else pressedKey = focusKey = keyAt(mouseX, mouseY);
+        redraw();
+        return 0;
+    case WM_LBUTTONUP: {
+        auto key = pressedKey;
+        pressedKey.clear();
+        draggingScroll = false;
+        ReleaseCapture();
+        redraw();
+        if (!key.empty() && keyAt(mouseX, mouseY) == key) activate(key);
+        return 0;
+    }
+    case WM_CAPTURECHANGED: pressedKey.clear(); draggingScroll = false; return 0;
+    case WM_MOUSEWHEEL:
+        if (modal == Modal::None) scrollTo(scrollY - GET_WHEEL_DELTA_WPARAM(a) * 0.6f);
+        return 0;
+    case WM_KEYDOWN:
+        switch (a) {
+        case VK_TAB: moveFocus(GetKeyState(VK_SHIFT) < 0 ? -1 : 1); return 0;
+        case VK_RETURN: case VK_SPACE:
+            if (showFocus && !focusKey.empty()) activate(focusKey);
+            else if (modal != Modal::None && a == VK_RETURN) submitModal();
+            return 0;
+        case VK_ESCAPE: if (modal != Modal::None) cancelModal(); return 0;
+        case VK_PRIOR: scrollTo(scrollY - viewH * .8f); return 0;
+        case VK_NEXT: scrollTo(scrollY + viewH * .8f); return 0;
+        case VK_UP: scrollTo(scrollY - 60); return 0;
+        case VK_DOWN: scrollTo(scrollY + 60); return 0;
+        case VK_HOME: scrollTo(0); return 0;
+        case VK_END: scrollTo(maxScroll()); return 0;
+        case VK_F5: refresh(); return 0;
+        }
+        break;
+    case WM_COMMAND:
+        if (HIWORD(a) == EN_CHANGE && !modalError.empty()) modalError.clear();
+        redraw();
+        return 0;
+    case WM_CTLCOLOREDIT: {
+        HDC dc = reinterpret_cast<HDC>(a);
+        SetTextColor(dc, RGB((th.ink >> 16) & 255, (th.ink >> 8) & 255, th.ink & 255));
+        SetBkColor(dc, RGB((th.field >> 16) & 255, (th.field >> 8) & 255, th.field & 255));
+        return reinterpret_cast<LRESULT>(editBrush);
+    }
+    case WM_CLOSE:
+        if (vddBusy) { toast(L"Please wait for the display driver to finish installing."); return 0; }
+        DestroyWindow(w);
+        return 0;
+    case WM_DESTROY: PostQuitMessage(0); return 0;
+    }
+    return DefWindowProcW(w, msg, a, b);
+}
+} // namespace
+
+int runPanel(HINSTANCE instance, std::wstring_view cmdLine, int show) {
+    HANDLE single = CreateMutexW(nullptr, FALSE, L"Local\\LanRemote.NativePanel");
+    if (!single) return 1;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        if (HWND w = FindWindowW(kClass, nullptr)) {
+            if (IsIconic(w)) ShowWindow(w, SW_RESTORE);
+            SetForegroundWindow(w);
+        }
+        CloseHandle(single);
+        return 0;
+    }
+    // "--page=security" opens a specific page.
+    for (auto& n : kNav) {
+        std::wstring name = n.label;
+        if (n.p == Page::Mesh) name = L"mesh";
+        name[0] = towlower(name[0]);
+        if (cmdLine.find(L"--page=" + name) != std::wstring_view::npos) page = n.p;
+    }
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2d.GetAddressOf())) ||
+        FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory), reinterpret_cast<IUnknown**>(dw.GetAddressOf())))) return 1;
+    WNDCLASSW wc{};
+    wc.style = CS_DBLCLKS;
+    wc.lpfnWndProc = proc;
+    wc.hInstance = instance;
+    wc.lpszClassName = kClass;
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(101));
+    RegisterClassW(&wc);
+    const UINT dpi = GetDpiForSystem();
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int w = std::min<int>(MulDiv(1000, dpi, 96), work.right - work.left), h = std::min<int>(MulDiv(720, dpi, 96), work.bottom - work.top);
+    HWND win = CreateWindowExW(0, kClass, L"LanRemote", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, work.left + (work.right - work.left - w) / 2,
+                               work.top + (work.bottom - work.top - h) / 2, w, h, nullptr, nullptr, instance, nullptr);
+    if (!win) return 1;
+    ShowWindow(win, show == SW_HIDE ? SW_SHOWNORMAL : show);
+    UpdateWindow(win);
+    MSG msg{};
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+        if (msg.message == WM_KEYDOWN && (msg.hwnd == edit1 || msg.hwnd == edit2) && msg.hwnd) {
+            if (msg.wParam == VK_RETURN) { submitModal(); continue; }
+            if (msg.wParam == VK_ESCAPE) { cancelModal(); continue; }
+            if (msg.wParam == VK_TAB) { if (edit2) { SetFocus(msg.hwnd == edit1 ? edit2 : edit1); redraw(); } continue; }
+        }
+        TranslateMessage(&msg);
+        DispatchMessageW(&msg);
+    }
+    rt.Reset();
+    CoUninitialize();
+    CloseHandle(single);
+    return 0;
+}
+} // namespace tv

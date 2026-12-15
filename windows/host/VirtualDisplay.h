@@ -1,0 +1,61 @@
+#pragma once
+#include <windows.h>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace tv::vdd {
+
+struct DriverSpec {
+    std::string version;
+    std::vector<std::string> urls;
+    std::string sha256;
+};
+
+struct InstallResult {
+    bool ok = false;
+    bool cancelled = false;
+    std::string error;
+};
+
+// Returns the pinned 26.12.3 driver spec for Windows x64 (GitHub release, SHA-256 verified).
+DriverSpec resolveDriverSpec();
+
+// Returns true if the Virtual Display Driver (Root\MttVDD) device is installed.
+bool isDriverInstalled();
+
+// Returns true if the given GDI display device name (e.g. L"\\\\.\\DISPLAY2") belongs to MttVDD.
+bool isVirtualOutput(const std::wstring& deviceName);
+
+// Sends a command to \\.\pipe\MTTVirtualDisplayPipe (returns true if pipe responded).
+bool sendPipeCommand(const std::wstring& command, std::string* response = nullptr);
+
+// Writes C:\VirtualDisplayDriver\vdd_settings.xml with the requested monitor count and custom resolution.
+bool writeSettingsXml(int monitorCount, int customWidth, int customHeight, std::string& error);
+
+// Ensures virtual display exists at the requested dimensions (applying hiDPI 2x pixel dimensions when requested).
+// Requires driver to be installed first.
+bool setVirtualDisplay(int width, int height, bool hiDPI, std::string& error);
+
+// Removes active virtual display (sets count=0 and reloads driver).
+bool removeVirtualDisplay(std::string& error);
+
+// Returns true if the current process is elevated (Administrator or LocalSystem).
+bool isProcessElevated();
+
+// Silently downloads, verifies, and installs the driver in-process without UAC.
+// Requires isProcessElevated() == true (e.g. when Remote unlock service is running).
+InstallResult downloadAndInstallDriverSilent(int initialWidth, int initialHeight, bool createDisplay);
+
+// Downloads the driver zip from its GitHub release, verifies SHA-256 & Authenticode,
+// and launches elevated `LanRemote.exe --install-vdd` via UAC.
+InstallResult downloadAndInstallDriver(HWND parentHwnd,
+                                       int initialWidth,
+                                       int initialHeight,
+                                       bool createDisplay,
+                                       const std::function<void(const std::string&)>& onStage = nullptr);
+
+// Elevated entry point for `LanRemote.exe --install-vdd <stageDir> <initialCount> <width> <height>`.
+int runInstallVdd(const std::vector<std::wstring>& args);
+
+} // namespace tv::vdd
