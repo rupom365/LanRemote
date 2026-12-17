@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.0.0 (2026-12-17)
+
+- Combined Windows, Android, macOS and Linux packages in one release with SHA-256 checksums.
+- Native AppKit and GTK hosts support direct WebRTC sharing, optional input and computer audio, and separate LAN and Mesh device approvals. The desktop viewer opens in the default browser.
+- Android keeps dev.rupom.lanremote and the 1.5.0 signing key. Windows keeps its x86 and x64 update paths.
+- See [native host setup](docs/DESKTOP.md) for platform dependencies and feature limits.
+
 ## v2.5.1 (2026-12-17)
 
 - Windows About shows the app version and build architecture, with a copy button for support.

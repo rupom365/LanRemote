@@ -1,19 +1,19 @@
-# LanRemote native desktop preview
+# LanRemote native desktop
 
-The native preview hosts Linux x64 and macOS 13+ (Apple Silicon and Intel). Open **Connect to a computer** to launch the shared viewer in your default browser. The app does not bundle Chromium or Node.js.
+LanRemote supports hosting on Linux x64 and macOS 13+ (Apple Silicon and Intel). Open **Connect to a computer** to launch the shared viewer in your default browser. The app does not bundle Chromium or Node.js.
 
-The C++ host reuses the project's TailRTC transport, HTTP server and Opus encoder. macOS uses Swift, AppKit, ScreenCaptureKit and VideoToolbox. Linux uses GTK 3 through Python GI, with GStreamer for video and computer audio. The earlier upstream desktop apps are separate from this preview.
+The C++ host reuses the project's TailRTC transport, HTTP server and Opus encoder. macOS uses Swift, AppKit, ScreenCaptureKit and VideoToolbox. Linux uses GTK 3 through Python GI, with GStreamer for video and computer audio. The earlier upstream desktop apps are separate from this release.
 
 ## Install
 
-Download the matching file from the [desktop prerelease](https://github.com/rupom365/LanRemote/releases/tag/desktop-3.0.0-beta.2) and compare its SHA-256 digest with the accompanying manifest. The Windows and Android stable release stays separate.
+Download the matching file from the [3.0.0 release](https://github.com/rupom365/LanRemote/releases/tag/v3.0.0) and compare its SHA-256 digest with the accompanying manifest.
 
 | System | Package | How to install |
 | --- | --- | --- |
 | Apple Silicon | arm64 DMG | Open the disk image and drag LanRemote into Applications |
 | Intel Mac | x64 DMG | Use the Intel disk image |
-| Ubuntu or Debian x64 | DEB | Run `sudo apt install ./LanRemote-3.0.0-beta.2-linux-amd64.deb` |
-| Fedora x64 | RPM | Run `sudo dnf install ./LanRemote-3.0.0-beta.2-linux-x86_64.rpm` |
+| Ubuntu or Debian x64 | DEB | Run `sudo apt install ./LanRemote-3.0.0-linux-amd64.deb` |
+| Fedora x64 | RPM | Run `sudo dnf install ./LanRemote-3.0.0-linux-x86_64.rpm` |
 | Other compatible Linux x64 | AppImage | Allow execution and open it from your desktop |
 
 **Upgrading from beta 1** — quit the previous host first. Use the matching installer or replace the old app. Native hosts keep separate trust stores, so pair devices again. Browser sign-in uses your browser profile. Existing stable Windows approvals are unaffected.
@@ -26,19 +26,19 @@ Linux packages rely on system libraries. The download size excludes dependencies
 
 1. On the host select **Share this desktop** (or **Share this Mac**), a private IPv4 address and a display. Choose a unique LAN password of 12 or more characters. Leave mouse, keyboard and audio off unless you need them. The password is valid until sharing stops.
 2. Select **Start sharing**. Approve the operating system prompts. On Wayland select the screen in the system picker. If control is enabled, a second prompt asks for keyboard and pointer access to the whole desktop. If denied, retry with control off.
-3. On the viewer choose **Connect to a computer** and enter the displayed address, including port 7575. You can also open that URL in a browser or use **Add by IP** in the Android app. The preview has no automatic host discovery.
+3. On the viewer choose **Connect to a computer** and enter the displayed address, including port 7575. You can also open that URL in a browser or use **Add by IP** in the Android app. The native host has no automatic host discovery.
 4. For key-based sign-in, select **Pair device** on the host, then **Pair with PC** on the viewer. Compare all three groups of the code before approving on the host. Select **Connect after approval** on the viewer. The host must approve within two minutes. Sign out first if a viewer is already connected.
 5. Choose **Stop sharing** to disconnect, close the listener and clear sessions. Trusted public keys remain until revoked. Revoking a device stops sharing.
 
 For Mesh, connect both devices to your existing Cloudflare One team. Choose the host's actual Mesh address in the 100.96.0.0/12 range. Confirm the selected adapter belongs to Cloudflare. The Mac interface name alone cannot identify a VPN provider. Use a dedicated device policy. A new Mesh client must pair even if it was trusted on LAN. Password login is blocked on Mesh.
 
-## Preview boundaries
+## Platform limits
 
 - One selected address, one screen, and one viewer at a time. Hosting requires an open desktop app. Capture is limited to 30 fps. Stop and restart sharing to change permissions.
 - Login and signaling use plain HTTP. Use trusted private networks only. Do not expose the service publicly. WebRTC needs a direct media path. There is no relay.
 - Wayland control uses relative motion. Use trackpad mode and verify pointer position before clicking. Compositor support varies. X11 text entry depends on the active keyboard layout.
 - Computer audio uses the default output on Linux. Mac audio depends on operating system support and consent. Turn off audio if unavailable.
-- No clipboard synchronization, file transfer, Wake-on-LAN, virtual displays, unattended startup, or live quality changes on these preview hosts.
+- No clipboard synchronization, file transfer, Wake-on-LAN, virtual displays, unattended startup, or live quality changes on Mac and Linux hosts.
 - CI checks both Mac binary architectures and disk images. Linux exercises X11 sharing in Xvfb. A physical Mac, Wayland desktops and connections across an actual Mesh still need device testing.
 
 ## Development

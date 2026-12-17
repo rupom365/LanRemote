@@ -105,11 +105,15 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  native:
+    if: startsWith(github.ref, 'refs/tags/v') && inputs.retry_run == ''
+    uses: ./.github/workflows/desktop.yml
+
   release:
-    needs: [windows, android]
+    needs: [windows, android, native]
     if: >-
       always() && !cancelled() &&
-      ((startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && needs.android.result == 'success') ||
+      ((startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && needs.android.result == 'success' && needs.native.result == 'success') ||
        (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.retry_run != ''))
     runs-on: ubuntu-latest
     permissions:
@@ -135,6 +139,9 @@ jobs:
           gh api "$repo/actions/runs/$RUN/jobs" | jq -e '
             [.jobs[] | select(.conclusion == "success") | .name] |
             contains(["Windows x86","Windows x64","Android release"])'
+          gh api "$repo/actions/runs/$RUN/artifacts" | jq -e '
+            [.artifacts[] | select(.expired == false) | .name] |
+            contains(["LanRemote-macOS-arm64","LanRemote-macOS-x86_64","LanRemote-Linux-x86_64"])'
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
@@ -150,15 +157,36 @@ jobs:
           TAG: ${{ steps.build.outputs.tag }}
         run: |
           set -euo pipefail
-          files=(*.apk *.exe *.zip)
-          test "${#files[@]}" -eq 9
+          prefix="LanRemote-${TAG#v}"
+          files=()
           for arch in x64 x86; do
-            test -s "LanRemote-${TAG#v}-windows-$arch-setup.exe"
-            test -s "LanRemote-${TAG#v}-windows-$arch.zip"
+            files+=("$prefix-windows-$arch-setup.exe" "$prefix-windows-$arch.zip")
+          done
+          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+            files+=("$prefix-android-$abi.apk")
+          done
+          files+=("$prefix-mac-arm64.dmg" "$prefix-mac-x64.dmg"
+                  "$prefix-linux-amd64.deb" "$prefix-linux-x86_64.rpm" "$prefix-linux-x86_64.AppImage")
+          test "$(find . -type f | wc -l)" -eq 14
+          for file in "${files[@]}"; do
+            [[ -s "$file" && ! -L "$file" ]] || { echo "Missing package $file"; exit 1; }
           done
           sha256sum "${files[@]}" > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
           repo="repos/$GITHUB_REPOSITORY"
-          notes="Windows installers and portable ZIPs are unsigned. Android APKs are release-signed. Use the universal APK if unsure. The new dev.rupom.lanremote package requires fresh pairing. See the repository README for Mesh setup."
+          notes=$(cat <<EOF
+          ## Choose your download
+
+          - **Windows** — use the x64 installer on 64-bit Windows or x86 on 32-bit Windows. ZIPs are portable. Keep the installed architecture when upgrading.
+          - **Android** — use arm64-v8a for recent ARM phones or universal if unsure. Android 1.5.0 can update in place. Older package names require fresh pairing.
+          - **macOS 13+** — choose arm64 for Apple Silicon or x64 for Intel.
+          - **Linux x64** — DEB for Ubuntu and Debian, RPM for Fedora, or AppImage. System libraries are required.
+
+          [Installation and Mesh pairing](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md) · [Mac and Linux requirements and feature limits](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/DESKTOP.md) · [Changelog](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md)
+
+          Use trusted networks only. Sign-in uses HTTP. Android APKs are release-signed. Windows and Linux packages are unsigned. Mac apps are ad hoc signed and have no Apple notarization. Verify downloads with SHA256SUMS.txt.
+          EOF
+          )
           if ! gh api "$repo/releases/tags/$TAG" > release.json; then
             gh api -X POST "$repo/releases" -f tag_name="$TAG" -f name="LanRemote $TAG" -f make_latest=false -f body="Uploading packages and checksums." > release.json
           fi
@@ -173,4 +201,5 @@ jobs:
             hash=$(sha256sum "$file" | cut -d' ' -f1)
             jq -e --arg f "$file" --arg d "sha256:$hash" '.assets[] | select(.name == $f and .state == "uploaded" and .digest == $d)' uploaded.json >/dev/null
           done
+          jq -e '(.assets | length) == 15 and .draft == false and .prerelease == false' uploaded.json
           gh api -X PATCH "$repo/releases/$id" -f body="$notes" -f make_latest=true --silent

@@ -24,8 +24,8 @@ cat > "$app/Contents/Info.plist" <<EOF
 <key>CFBundleExecutable</key><string>LanRemote</string>
 <key>CFBundleIconFile</key><string>LanRemote</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>3.0.0</string>
-<key>CFBundleVersion</key><string>302</string>
+<key>CFBundleShortVersionString</key><string>${version%%-*}</string>
+<key>CFBundleVersion</key><string>303</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSAudioCaptureUsageDescription</key><string>Share computer audio with the connected viewer.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Accept connections on the selected private network.</string>

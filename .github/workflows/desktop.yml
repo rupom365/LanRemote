@@ -1,5 +1,6 @@
-name: Native desktop preview
+name: Native desktop builds
 on:
+  workflow_call:
   workflow_dispatch:
   push:
     branches: [main]

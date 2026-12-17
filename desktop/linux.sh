@@ -35,14 +35,14 @@ Maintainer: rupom365 <65197770+rupom365@users.noreply.github.com>
 Section: net
 Priority: optional
 Depends: libssl3, libstdc++6, libc6, python3 (>= 3.9), python3-gi, python3-gst-1.0, gir1.2-gtk-3.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-pipewire, gstreamer1.0-x, gstreamer1.0-pulseaudio, libxtst6, libxkbcommon0
-Description: LanRemote native desktop sharing preview
+Description: LanRemote native desktop sharing
 EOF
 dpkg-deb --root-owner-group --build build/deb "dist/$base-amd64.deb"
 cat > build/desktop.spec <<EOF
 Name: lanremote
 Version: $(echo "$version" | sed 's/-/~/')
 Release: 1
-Summary: LanRemote native desktop sharing preview
+Summary: LanRemote native desktop sharing
 License: AGPL-3.0-only
 Requires: python3-gobject, gtk3, python3-gstreamer1, gstreamer1-plugins-base, gstreamer1-plugins-good, gstreamer1-plugins-bad-free, gstreamer1-plugin-openh264, pipewire-gstreamer, libXtst, libxkbcommon
 %description

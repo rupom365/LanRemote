@@ -4,13 +4,13 @@ Control a Windows PC from a browser or Android device on a trusted local network
 
 ## Downloads
 
-[Windows installers, portable ZIPs, Android release APKs and checksums](https://github.com/rupom365/LanRemote/releases/latest)
+[Windows installers and ZIPs, Android APKs, macOS disk images, Linux packages and checksums](https://github.com/rupom365/LanRemote/releases/latest)
 
-For Windows 2.5.1 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The binaries are unsigned. Run setup over the same architecture to preserve settings. For Android 1.5.0 choose the signed universal APK or your CPU ABI. The package is now dev.rupom.lanremote. It installs separately from older builds. Pair again and revoke the old key when finished. The local dist folder is generated during packaging and is excluded from Git.
+For Windows 3.0.0 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The binaries are unsigned. Run setup over the same architecture to preserve settings. For Android 3.0.0 choose the signed universal APK or your CPU ABI. Android 1.5.0 can update in place. Earlier package names require a separate install and fresh pairing. The local dist folder is generated during packaging and is excluded from Git.
 
-## macOS and Linux preview
+## macOS and Linux
 
-[Installation, desktop permissions and pairing](docs/DESKTOP.md) · [Native preview downloads](https://github.com/rupom365/LanRemote/releases/tag/desktop-3.0.0-beta.2)
+[Installation, desktop permissions and pairing](docs/DESKTOP.md) · [Native downloads](https://github.com/rupom365/LanRemote/releases/tag/v3.0.0)
 
 Native AppKit and GTK hosts share one display with one viewer at a time. The viewer opens in the system browser. Linux packages use system multimedia libraries. Pair again when upgrading from the Electron preview.
 
@@ -79,6 +79,6 @@ If a PC is missing, check discovery, Windows Firewall and Wi-Fi guest isolation.
 
 ## Development and credit
 
-See [build instructions](docs/DEVELOPMENT.md), [Windows CLI](windows/README.md) and [host API](docs/handoff/API.md). Stable targets are Windows x86/x64, Android and the browser viewer. The new desktop preview lives in `desktop/`. The inherited macOS and Linux hosts still use the old authentication protocol and may be incompatible with this viewer. Upstream documentation and translations describe TailRemote.
+See [build instructions](docs/DEVELOPMENT.md), [Windows CLI](windows/README.md) and [host API](docs/handoff/API.md). The native Mac and Linux hosts live in `desktop/`. The inherited macOS and Linux hosts still use the old authentication protocol and may be incompatible with this viewer. Upstream documentation and translations describe TailRemote.
 
 LanRemote is a fork of [TailRemote by Lewis Orton and contributors](https://github.com/LewisOrton/tailremote), licensed under [AGPL-3.0](LICENSE). See [third-party licenses](THIRD_PARTY_LICENSES.md).

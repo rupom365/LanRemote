@@ -14,10 +14,10 @@ Mesh is optional and off by default. Mesh traffic uses the external Cloudflare c
 
 The local control API listens on 127.0.0.1:17591. Local applications can change host settings. Keep untrusted software off the host. Discovery publishes the PC name and connection metadata to nearby devices and can be turned off under Network.
 
-## Desktop preview
+## Native macOS and Linux hosts
 
 Hosting starts only after choosing an interface and granting capture access. The listener is bound to one private IPv4 address. It accepts LAN peers on LAN or Mesh-range peers on Mesh. The interface filter cannot establish organization membership. Restrict routes and participants in Cloudflare. Match the approval code over a separate trusted channel. LAN and Mesh trust are separate grants.
 
-Sharing grants access to the selected screen and, if enabled, audio and **system-wide** remote input. Input can affect applications outside the visible capture. Avoid entering secrets while sharing. Stop sharing before leaving the computer. Sign-in and signaling use HTTP, with the same network risks described above. The preview stores approved public keys under the current user's application data. The session password is held in memory only. Revoke any key you no longer recognize.
+Sharing grants access to the selected screen and, if enabled, audio and **system-wide** remote input. Input can affect applications outside the visible capture. Avoid entering secrets while sharing. Stop sharing before leaving the computer. Sign-in and signaling use HTTP, with the same network risks described above. The native host stores approved public keys under the current user's application data. The session password is held in memory only. Revoke any key you no longer recognize.
 
-Windows artifacts are unsigned. Android release builds use the dedicated release key. Desktop preview packages have no publisher signature or Apple notarization. GitHub Actions builds packages and publishes stable releases from version tags.
+Windows artifacts are unsigned. Android release builds use the dedicated release key. Mac and Linux packages have no publisher signature or Apple notarization. GitHub Actions builds packages and publishes stable releases from version tags.
