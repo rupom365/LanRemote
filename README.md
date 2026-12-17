@@ -10,9 +10,9 @@ For Windows 2.5.1 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The bi
 
 ## macOS and Linux preview
 
-[Installation, desktop permissions and pairing](docs/DESKTOP.md) · [Preview builds](https://github.com/rupom365/LanRemote/actions/workflows/desktop.yml)
+[Installation, desktop permissions and pairing](docs/DESKTOP.md) · [Native preview downloads](https://github.com/rupom365/LanRemote/releases/tag/desktop-3.0.0-beta.2)
 
-Host a screen or open a viewer on Apple Silicon, Intel Mac, or x64 Linux. The preview uses one network and one viewer at a time.
+Native AppKit and GTK hosts share one display with one viewer at a time. The viewer opens in the system browser. Linux packages use system multimedia libraries. Pair again when upgrading from the Electron preview.
 
 ## Connect
 

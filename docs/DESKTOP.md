@@ -1,25 +1,30 @@
-# LanRemote desktop preview
+# LanRemote native desktop preview
 
-This preview adds hosting and viewing on Linux x64 and macOS (Apple Silicon and Intel). The stable Windows and Android releases stay on their existing versions. The preview is built from `desktop/` and the shared browser viewer in `web/`. The older `macos/` and `linux/` implementations are separate upstream code.
+The native preview hosts Linux x64 and macOS 13+ (Apple Silicon and Intel). Open **Connect to a computer** to launch the shared viewer in your default browser. The app does not bundle Chromium or Node.js.
+
+The C++ host reuses the project's TailRTC transport, HTTP server and Opus encoder. macOS uses Swift, AppKit, ScreenCaptureKit and VideoToolbox. Linux uses GTK 3 through Python GI, with GStreamer for video and computer audio. The earlier upstream desktop apps are separate from this preview.
 
 ## Install
 
-Sign in to the private repository and open a successful [Desktop preview build](https://github.com/rupom365/LanRemote/actions/workflows/desktop.yml). Download the artifact for your operating system and architecture, extract the ZIP, and check the package name.
+Download the matching file from the [desktop prerelease](https://github.com/rupom365/LanRemote/releases/tag/desktop-3.0.0-beta.2) and compare its SHA-256 digest with the accompanying manifest. The Windows and Android stable release stays separate.
 
-| System | Package | Host requirements |
+| System | Package | How to install |
 | --- | --- | --- |
-| Apple Silicon or Intel Mac | arm64 or x64 DMG | Screen recording permission, Accessibility for control, system audio permission for sound |
-| Ubuntu or Debian x64 | DEB | X11 or a desktop with a working screen sharing portal |
-| Fedora x64 | RPM | Same as above |
-| Other Linux x64 | AppImage | Compatible runtime and desktop integration |
+| Apple Silicon | arm64 DMG | Open the disk image and drag LanRemote into Applications |
+| Intel Mac | x64 DMG | Use the Intel disk image |
+| Ubuntu or Debian x64 | DEB | Run `sudo apt install ./LanRemote-3.0.0-beta.2-linux-amd64.deb` |
+| Fedora x64 | RPM | Run `sudo dnf install ./LanRemote-3.0.0-beta.2-linux-x86_64.rpm` |
+| Other compatible Linux x64 | AppImage | Allow execution and open it from your desktop |
 
-The Mac preview has no Developer ID signature or notarization. If your device blocks the app, use a local development build or wait for signed packages. Keep operating system protections enabled.
+**Upgrading from beta 1** — quit the previous host first. Use the matching installer or replace the old app. Native hosts keep separate trust stores, so pair devices again. Browser sign-in uses your browser profile. Existing stable Windows approvals are unaffected.
 
-Linux input needs Python 3.9 or later at `/usr/bin/python3`. X11 uses libX11 and libXtst. Wayland needs Python GI, libxkbcommon, PipeWire, and the desktop's ScreenCast and RemoteDesktop portals. System audio needs `parec` and a PulseAudio or PipeWire-Pulse server. On Ubuntu the optional helper dependencies are available via `sudo apt install python3-gi libxkbcommon0 libxtst6 pulseaudio-utils`. On Fedora use `sudo dnf install python3-gobject libxkbcommon libXtst pulseaudio-utils`.
+Mac packages are ad hoc signed for local integrity checks. They have no Developer ID signature or Apple notarization. If your device blocks the app, use a local development build or wait for signed packages. Allow screen recording for capture and Accessibility for keyboard and mouse control. Computer audio may require a separate system permission.
+
+Linux packages rely on system libraries. The download size excludes dependencies installed by the package manager. The AppImage also needs compatible system libraries. Use DEB or RPM where available. The Linux build targets Ubuntu 24.04 and requires a compatible glibc, OpenSSL 3 and C++ runtime. It needs Python 3.9+ at `/usr/bin/python3`, PyGObject, GTK 3, GStreamer GI bindings, base and good plug-ins, and the x264 encoder or OpenH264 with h264parse. X11 uses ximagesrc and libXtst. Wayland needs libxkbcommon, the GStreamer PipeWire plug-in and the desktop's ScreenCast and RemoteDesktop portals. Computer audio uses the default PulseAudio or PipeWire-Pulse output monitor.
 
 ## Connect
 
-1. On the host select **Share this desktop**, a private IPv4 address and a display. Choose a unique LAN password of 12 or more characters. Leave mouse, keyboard and audio off unless you need them. The password is valid until sharing stops.
+1. On the host select **Share this desktop** (or **Share this Mac**), a private IPv4 address and a display. Choose a unique LAN password of 12 or more characters. Leave mouse, keyboard and audio off unless you need them. The password is valid until sharing stops.
 2. Select **Start sharing**. Approve the operating system prompts. On Wayland select the screen in the system picker. If control is enabled, a second prompt asks for keyboard and pointer access to the whole desktop. If denied, retry with control off.
 3. On the viewer choose **Connect to a computer** and enter the displayed address, including port 7575. You can also open that URL in a browser or use **Add by IP** in the Android app. The preview has no automatic host discovery.
 4. For key-based sign-in, select **Pair device** on the host, then **Pair with PC** on the viewer. Compare all three groups of the code before approving on the host. Select **Connect after approval** on the viewer. The host must approve within two minutes. Sign out first if a viewer is already connected.
@@ -38,4 +43,4 @@ For Mesh, connect both devices to your existing Cloudflare One team. Choose the 
 
 ## Development
 
-Use Node 24. In `desktop/`, run `npm ci` and `npm test`. On macOS compile the helper with `swiftc -O helpers/input.swift -o helpers/mac-input`. Use `npm start` to open the app. The [desktop workflow](../.github/workflows/desktop.yml) contains the package and smoke test commands. Its Linux integration test runs on a disposable display with a temporary random password.
+From `desktop/`, run `bash build.sh` to build the shared library and test browser signature compatibility. The first build downloads checksum-verified Mbed TLS sources. On a Mac run `bash mac.sh "$(uname -m)"` to create the app and disk image. On Ubuntu use `bash linux.sh` to assemble DEB, RPM and AppImage. See the [native workflow](../.github/workflows/desktop.yml) for packaging tools and test commands. It checks the 10 MB download limit per file, Mac binary architectures and disk images, and Linux browser streaming on a disposable X11 display. The browser automation dependencies are used only for testing.
