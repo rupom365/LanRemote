@@ -8,6 +8,12 @@ Control a Windows PC from a browser or Android device on a trusted local network
 
 For Windows 2.5.1 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The binaries are unsigned. Run setup over the same architecture to preserve settings. For Android 1.5.0 choose the signed universal APK or your CPU ABI. The package is now dev.rupom.lanremote. It installs separately from older builds. Pair again and revoke the old key when finished. The local dist folder is generated during packaging and is excluded from Git.
 
+## macOS and Linux preview
+
+[Installation, desktop permissions and pairing](docs/DESKTOP.md) · [Preview builds](https://github.com/rupom365/LanRemote/actions/workflows/desktop.yml)
+
+Host a screen or open a viewer on Apple Silicon, Intel Mac, or x64 Linux. The preview uses one network and one viewer at a time.
+
 ## Connect
 
 1. Run the Windows installer in `dist`, or extract the portable ZIP into its own folder and open `LanRemote.exe`. Keep the Web folder beside it.
@@ -73,6 +79,6 @@ If a PC is missing, check discovery, Windows Firewall and Wi-Fi guest isolation.
 
 ## Development and credit
 
-See [build instructions](docs/DEVELOPMENT.md), [Windows CLI](windows/README.md) and [host API](docs/handoff/API.md). This fork targets Windows x64, Android and the browser viewer. The inherited macOS and Linux hosts still use the old authentication protocol and may be incompatible with this viewer. Upstream documentation and translations describe TailRemote.
+See [build instructions](docs/DEVELOPMENT.md), [Windows CLI](windows/README.md) and [host API](docs/handoff/API.md). Stable targets are Windows x86/x64, Android and the browser viewer. The new desktop preview lives in `desktop/`. The inherited macOS and Linux hosts still use the old authentication protocol and may be incompatible with this viewer. Upstream documentation and translations describe TailRemote.
 
 LanRemote is a fork of [TailRemote by Lewis Orton and contributors](https://github.com/LewisOrton/tailremote), licensed under [AGPL-3.0](LICENSE). See [third-party licenses](THIRD_PARTY_LICENSES.md).

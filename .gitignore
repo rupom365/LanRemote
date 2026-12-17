@@ -27,4 +27,5 @@ docs/handoff/*
 .github/workflows/*
 !.github/workflows/lanremote.yml
 !.github/workflows/desktop.yml
+!.github/workflows/preview-release.yml
 *.p12

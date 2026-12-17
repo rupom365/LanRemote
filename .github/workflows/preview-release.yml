@@ -1,0 +1,87 @@
+name: Publish desktop preview
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Successful Desktop preview main build ID
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.verify.outputs.sha }}
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - name: Validate preview source
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          build=$(gh api "$repo/actions/runs/$RUN")
+          jq -e --arg repo "$GITHUB_REPOSITORY" '
+            .path == ".github/workflows/desktop.yml" and .event == "push" and
+            .head_branch == "main" and .head_repository.full_name == $repo and
+            .conclusion == "success"' <<< "$build"
+          sha=$(jq -er .head_sha <<< "$build")
+          version=$(gh api "$repo/contents/desktop/package.json?ref=$sha" --jq .content | base64 -d | jq -er .version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run }}
+          pattern: LanRemote-*
+          merge-multiple: true
+          path: dist
+      - name: Publish five desktop packages as a prerelease
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          SHA: ${{ needs.verify.outputs.sha }}
+        run: |
+          set -euo pipefail
+          files=(*.deb *.rpm *.AppImage *.dmg)
+          test "${#files[@]}" -eq 5
+          for file in "${files[@]}"; do
+            [[ "$file" == LanRemote-"$VERSION"-* && -s "$file" && ! -L "$file" ]]
+          done
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          repo="repos/$GITHUB_REPOSITORY"
+          tag="desktop-$VERSION"
+          if ! gh api "$repo/releases/tags/$tag" > release.json; then
+            gh api -X POST "$repo/releases" -f tag_name="$tag" -f target_commitish="$SHA" \
+              -f name="LanRemote Desktop $VERSION" -F prerelease=true -f make_latest=false \
+              -f body="macOS and Linux preview. No publisher signature or Apple notarization. See https://github.com/$GITHUB_REPOSITORY/blob/main/docs/DESKTOP.md for setup and limitations." > release.json
+          fi
+          jq -e '.prerelease == true' release.json
+          test "$(gh api "$repo/commits/$tag" --jq .sha)" = "$SHA"
+          for file in "${files[@]}" SHA256SUMS.txt; do
+            if ! jq -e --arg f "$file" '.assets[] | select(.name == $f)' release.json >/dev/null; then
+              gh release upload "$tag" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+          gh api "$repo/releases/tags/$tag" > uploaded.json
+          for file in "${files[@]}" SHA256SUMS.txt; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg f "$file" --arg d "sha256:$hash" '.assets[] | select(.name == $f and .state == "uploaded" and .digest == $d)' uploaded.json >/dev/null
+          done
