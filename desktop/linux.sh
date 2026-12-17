@@ -34,7 +34,7 @@ Architecture: amd64
 Maintainer: rupom365 <65197770+rupom365@users.noreply.github.com>
 Section: net
 Priority: optional
-Depends: libssl3, libstdc++6, libc6, python3 (>= 3.9), python3-gi, python3-gst-1.0, gir1.2-gtk-3.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-plugins-ugly, gstreamer1.0-pipewire, gstreamer1.0-x, gstreamer1.0-pulseaudio, libxtst6, libxkbcommon0
+Depends: libssl3, libstdc++6, libc6, python3 (>= 3.9), python3-gi, python3-gst-1.0, gir1.2-gtk-3.0, gir1.2-gst-plugins-base-1.0, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, gstreamer1.0-pipewire, gstreamer1.0-x, gstreamer1.0-pulseaudio, libxtst6, libxkbcommon0
 Description: LanRemote native desktop sharing preview
 EOF
 dpkg-deb --root-owner-group --build build/deb "dist/$base-amd64.deb"
@@ -57,7 +57,7 @@ cp -a "$dir/usr" %{buildroot}/
 /usr/share/icons/hicolor/256x256/apps/lanremote.png
 EOF
 rpmbuild --define "_topdir $PWD/build/rpm" --define '_build_id_links none' -bb build/desktop.spec
-cp build/rpm/RPMS/x86_64/lanremote-3*.rpm "dist/$base-x86_64.rpm"
+cp build/rpm/RPMS/x86_64/lanremote-*.rpm "dist/$base-x86_64.rpm"
 ln -s usr/bin/lanremote "$dir/AppRun"
 ln -s usr/share/applications/lanremote.desktop "$dir/lanremote.desktop"
 ln -s usr/share/icons/hicolor/256x256/apps/lanremote.png "$dir/lanremote.png"

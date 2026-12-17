@@ -83,14 +83,14 @@ class Capture:
             source = f"pipewiresrc fd={self.fd} path={node} do-timestamp=true"
         w, h = width//2*2, height//2*2
         if Gst.ElementFactory.find("x264enc"):
-            encoder = "x264enc tune=zerolatency speed-preset=veryfast bitrate=6000 key-int-max=30 bframes=0"
+            encoder = "x264enc tune=zerolatency speed-preset=veryfast bitrate=6000 key-int-max=30 bframes=0 byte-stream=true"
         elif Gst.ElementFactory.find("openh264enc"):
-            encoder = "openh264enc bitrate=6000000 gop-size=30"
+            encoder = "openh264enc bitrate=6000000 gop-size=30 ! h264parse config-interval=-1"
         else:
             raise RuntimeError("Install the GStreamer x264 or OpenH264 encoder.")
         self.pipeline(f"{source} ! queue leaky=downstream max-size-buffers=2 ! videorate ! "
                       f"videoconvert ! videoscale ! video/x-raw,format=I420,width={w},height={h},framerate=30/1 ! "
-                      f"{encoder} ! h264parse config-interval=-1 ! video/x-h264,stream-format=byte-stream,"
+                      f"{encoder} ! video/x-h264,stream-format=byte-stream,"
                       "alignment=au,profile=constrained-baseline", False)
         if audio:
             self.pipeline("pulsesrc device=@DEFAULT_MONITOR@ ! audioconvert ! audioresample ! "

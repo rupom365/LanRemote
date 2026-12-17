@@ -27,6 +27,29 @@ def test(url):
             page.on("pageerror", lambda error: print(error))
             page.on("response", lambda r: print(r.status, r.url) if r.status>=400 else None)
             page.goto(url)
+            page.wait_for_selector("#authForm")
+            assert page.request.post(url+"/api/auth", data={"password":secret},
+                                     headers={"Origin":"http://invalid.example"}).status == 403
+            assert page.request.get(url+"/api/status").status == 401
+            # Sign the host's challenge with the actual browser key. A pending key
+            # cannot sign in, and approval must match the locally displayed code.
+            assert lib.lr_command(keys,b"pair",b"")
+            page.click("#pairDevice")
+            page.wait_for_selector("#pairCode")
+            state = json.loads(lib.lr_state(keys))
+            code = state["code"]
+            assert code in page.inner_text("#pairCode")
+            assert not lib.lr_command(keys,b"approve",b"wrong")
+            assert page.request.get(url+"/api/status").status == 401
+            assert lib.lr_command(keys,b"approve",code.encode())
+            assert page.evaluate("async () => (await import('/trust.js')).deviceLogin()")
+            assert page.request.get(url+"/api/status").status == 200
+            assert page.evaluate("async () => (await fetch('/api/logout',{method:'POST'})).ok")
+            assert page.request.get(url+"/api/status").status == 401
+            print("Origin filter, two-step browser pairing and sign-out passed")
+            page.close()
+            page = browser.new_page()
+            page.goto(url)
             page.fill("#password", secret)
             page.click("#authSubmit")
             page.wait_for_function("document.querySelector('video')?.videoWidth > 0")
