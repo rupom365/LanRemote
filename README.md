@@ -6,7 +6,7 @@ Control a Windows PC from a browser or Android device on a trusted local network
 
 [Windows installers, portable ZIPs, Android release APKs and checksums](https://github.com/rupom365/LanRemote/releases/latest)
 
-For Windows 2.5.0 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The binaries are unsigned. Run setup over the same architecture to preserve settings. For Android 1.5.0 choose the signed universal APK or your CPU ABI. The package is now dev.rupom.lanremote. It installs separately from older builds. Pair again and revoke the old key when finished. The local dist folder is generated during packaging and is excluded from Git.
+For Windows 2.5.1 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The binaries are unsigned. Run setup over the same architecture to preserve settings. For Android 1.5.0 choose the signed universal APK or your CPU ABI. The package is now dev.rupom.lanremote. It installs separately from older builds. Pair again and revoke the old key when finished. The local dist folder is generated during packaging and is excluded from Git.
 
 ## Connect
 

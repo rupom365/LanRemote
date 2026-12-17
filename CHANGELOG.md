@@ -1,5 +1,10 @@
 # Changelog
 
+## v2.5.1 (2026-12-17)
+
+- Windows About shows the app version and build architecture, with a copy button for support.
+- Includes all 2.5.0 changes and Android 1.5.0.
+
 ## v2.5.0 (2026-12-17)
 
 - Windows x64 and x86 installers and portable packages, with update and repair screens.

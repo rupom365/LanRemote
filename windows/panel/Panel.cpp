@@ -444,7 +444,7 @@ void allowFirewall() {
         else if (code != ERROR_CANCELLED) toast(L"Could not update Windows Firewall.", true);
     });
 }
-void copyText(const std::wstring& s) {
+void copyText(const std::wstring& s, const wchar_t* message = L"Address copied") {
     if (!OpenClipboard(wnd)) return;
     EmptyClipboard();
     if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(wchar_t))) {
@@ -455,7 +455,7 @@ void copyText(const std::wstring& s) {
         }
     }
     CloseClipboard();
-    toast(L"Address copied");
+    toast(message);
 }
 
 // ---------------------------------------------------------------- modals
@@ -1093,10 +1093,16 @@ void pageGeneral() {
 }
 
 void pageAbout() {
-    heading(L"About", L"LanRemote works entirely on your local network.");
-    Row v; v.icon = 0xE946; v.title = L"LanRemote " + (m.version.empty() ? i18n::toWide(appinfo::currentVersion()) : m.version); v.sub = L"Remote desktop for your own network.";
-    Row p; p.icon = 0xEA18; p.title = L"Local connections"; p.sub = L"Screen sharing works directly between devices. Use a trusted network because sign-in uses HTTP.";
-    rows({v, p, buttonRow(L"a.src", 0xE8A5, L"Open-source licence", L"AGPL-3.0. Based on TailRemote by LewisOrton and contributors.", L"Original project", Btn::Normal,
+    heading(L"About", L"App details and connection information.");
+    const auto version = i18n::toWide(appinfo::currentVersion());
+    const std::wstring architecture = sizeof(void*) == 8 ? L"x64 (64-bit)" : L"x86 (32-bit)";
+    std::wstring details = L"Version " + version + L"  \u00B7  Windows " + architecture;
+    if (!m.version.empty() && m.version != version) details += L"  \u00B7  Host " + m.version;
+    Row p; p.icon = 0xEA18; p.title = L"Connections";
+    p.sub = L"Local access works without a VPN. Mesh uses Cloudflare One. Sign-in uses HTTP, so use trusted networks.";
+    rows({buttonRow(L"a.version", 0xE946, L"LanRemote", details, L"Copy details", Btn::Normal,
+                    [details] { copyText(L"LanRemote  " + details, L"App details copied"); }),
+          p, buttonRow(L"a.src", 0xE8A5, L"Open-source licence", L"AGPL-3.0. Based on TailRemote by LewisOrton and contributors.", L"Original project", Btn::Normal,
                           [] { ShellExecuteW(nullptr, L"open", L"https://github.com/LewisOrton/tailremote", nullptr, nullptr, SW_SHOWNORMAL); })});
 }
 

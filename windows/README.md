@@ -1,4 +1,6 @@
-# LanRemote for Windows x64
+# LanRemote for Windows x64 and x86
+
+Open **About** to check the app version and architecture. Choose **Copy details** to copy both. Use the same architecture when updating.
 
 See [setup](../README.md) and [building and testing](../docs/DEVELOPMENT.md). The graphical panel and tray run in the signed-in desktop session. The optional Windows service, firewall changes and virtual display installation may require administrator approval.
 
