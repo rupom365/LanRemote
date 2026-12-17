@@ -40,7 +40,13 @@ jobs:
           sudo apt-get install -y rpm librsvg2-bin libxtst6 xvfb pulseaudio-utils
           rsvg-convert -w 512 -h 512 ../web/icon.svg -o icon.png
           echo '{"reset":true}' | xvfb-run -a python3 helpers/x11.py 1024 768 0 0
+      - name: Test screen sharing
+        if: runner.os == 'Linux'
+        run: |
           timeout 90 xvfb-run -a node_modules/.bin/electron --no-sandbox test/stream.cjs
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: |
           npx --no-install electron-builder --linux --x64 --publish never
           dpkg-deb -c dist/*.deb > /tmp/contents
           grep 'resources/web/index.html' /tmp/contents
