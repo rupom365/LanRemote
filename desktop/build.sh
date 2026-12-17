@@ -10,3 +10,9 @@ fi
 bash ../tailrtc/scripts/build_mbedtls_min.sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=MinSizeRel "${flags[@]}"
 cmake --build build --parallel 3
+if [[ $(uname) == Darwin ]]; then
+  c++ -std=c++17 test/verify.cpp -framework Security -framework CoreFoundation -o build/check-signatures
+else
+  c++ -std=c++17 test/verify.cpp -lcrypto -o build/check-signatures
+fi
+build/check-signatures

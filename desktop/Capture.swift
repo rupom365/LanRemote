@@ -82,8 +82,9 @@ final class Capture: NSObject, SCStreamOutput, SCStreamDelegate {
             lastImage = image
             encode(image)
         } else if type == .audio {
-            guard let fmt = sample.formatDescription, let format = AVAudioFormat(cmAudioFormatDescription: fmt),
-                  format.commonFormat == .pcmFormatFloat32, format.channelCount == 2,
+            guard let fmt = sample.formatDescription else {return}
+            let format = AVAudioFormat(cmAudioFormatDescription: fmt)
+            guard format.commonFormat == .pcmFormatFloat32, format.channelCount == 2,
                   format.sampleRate == 48000, sample.numSamples > 0,
                   let pcm = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sample.numSamples)) else { return }
             pcm.frameLength = pcm.frameCapacity

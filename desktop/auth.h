@@ -62,9 +62,9 @@ static bool verify(const string &key,const string &sig,const string &message) {
     const void *values[]={kSecAttrKeyTypeECSECPrimeRandom,kSecAttrKeyClassPublic};
     auto attrs=CFDictionaryCreate(nullptr,keys,values,2,nullptr,nullptr);
     auto data=[](const string &s){return CFDataCreate(nullptr,(const UInt8*)s.data(),s.size());};
-    auto pub=data(point),msg=data(message),proof=data(signature);
+    auto pub=data(point),msg=data(raw(digest(message))),proof=data(signature);
     auto pk=SecKeyCreateWithData(pub,attrs,nullptr);
-    bool ok=pk && SecKeyVerifySignature(pk,kSecKeyAlgorithmECDSASignatureMessageRFC4754SHA256,msg,proof,nullptr);
+    bool ok=pk && SecKeyVerifySignature(pk,kSecKeyAlgorithmECDSASignatureRFC4754,msg,proof,nullptr);
     if(pk)CFRelease(pk);
     CFRelease(pub);CFRelease(msg);CFRelease(proof);CFRelease(attrs);
     return ok;
