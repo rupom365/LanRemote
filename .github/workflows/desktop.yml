@@ -1,0 +1,72 @@
+name: Desktop preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['desktop/**', 'web/**', '.github/workflows/desktop.yml']
+permissions:
+  contents: read
+jobs:
+  package:
+    name: ${{ matrix.os }} / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: x64}
+          - {os: macos-15, arch: arm64}
+          - {os: macos-15, arch: x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          for file in *.cjs *.js; do node --check "$file"; done
+          npm test
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y rpm librsvg2-bin libxtst6 xvfb pulseaudio-utils
+          rsvg-convert -w 512 -h 512 ../web/icon.svg -o icon.png
+          echo '{"reset":true}' | xvfb-run -a python3 helpers/x11.py 1024 768 0 0
+          npx --no-install electron-builder --linux --x64 --publish never
+          dpkg-deb -c dist/*.deb > /tmp/contents
+          grep 'resources/web/index.html' /tmp/contents
+          grep 'resources/helpers/x11.py' /tmp/contents
+          rpm -qpl dist/*.rpm | grep 'resources/web/index.html'
+          test -s "$(echo dist/*.AppImage)"
+      - if: runner.os == 'macOS'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          cpu=${{ matrix.arch }}
+          target=arm64
+          if [[ "$cpu" == x64 ]]; then target=x86_64; fi
+          swiftc -O -target "$target-apple-macosx13.0" helpers/input.swift -o helpers/mac-input
+          npx --no-install electron-builder --mac --"$cpu" --publish never
+          bundle=$(find dist -name LanRemote.app -maxdepth 2 | head -1)
+          test -s "$bundle/Contents/Resources/web/index.html"
+          test -x "$bundle/Contents/Resources/helpers/mac-input"
+          lipo -verify_arch "$target" "$bundle/Contents/MacOS/LanRemote"
+          hdiutil verify dist/*.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LanRemote-${{ runner.os }}-${{ matrix.arch }}
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            desktop/dist/*.deb
+            desktop/dist/*.rpm
+            desktop/dist/*.AppImage
+            desktop/dist/*.dmg

@@ -1,0 +1,55 @@
+{
+  "name": "lanremote",
+  "productName": "LanRemote",
+  "version": "3.0.0-beta.1",
+  "description": "Share a desktop on your private network",
+  "homepage": "https://github.com/rupom365/LanRemote",
+  "author": "rupom365 <65197770+rupom365@users.noreply.github.com>",
+  "license": "AGPL-3.0-only",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test *.test.cjs"
+  },
+  "devDependencies": {
+    "electron": "45.8.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.rupom.lanremote",
+    "files": [
+      "*.cjs",
+      "!*.test.cjs",
+      "*.html",
+      "*.css",
+      "*.js"
+    ],
+    "extraResources": [
+      {
+        "from": "../web",
+        "to": "web"
+      },
+      {
+        "from": "helpers",
+        "to": "helpers"
+      }
+    ],
+    "artifactName": "LanRemote-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.utilities",
+      "extendInfo": {
+        "NSAudioCaptureUsageDescription": "Include computer audio when sharing your screen."
+      }
+    },
+    "linux": {
+      "target": [
+        "deb",
+        "rpm",
+        "AppImage"
+      ],
+      "category": "Network",
+      "icon": "icon.png"
+    }
+  }
+}
