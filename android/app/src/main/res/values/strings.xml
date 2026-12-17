@@ -128,7 +128,7 @@
     <string name="about_version">Version</string>
     <string name="about_version_value">%1$s (build %2$d)</string>
     <string name="privacy_title">LAN-only, no cloud</string>
-    <string name="privacy_body">LanRemote connects directly to your PC over your local network. There are no accounts, no analytics and no relay servers, and the app never contacts the internet. Remembered passwords are encrypted on this device and are excluded from backups.</string>
+    <string name="privacy_body">Local connections use your network. Optional remote connections use Cloudflare One and the Mesh network managed by your team. LanRemote has no analytics. Saved passwords are encrypted on this device and excluded from backups.</string>
     <string name="license_title">Open source</string>
     <string name="license_body">This app is part of LanRemote, a fork of TailRemote by Lewis Orton, and is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).</string>
     <string name="license_url" translatable="false">https://github.com/LewisOrton/tailremote</string>

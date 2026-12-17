@@ -61,3 +61,7 @@ node tests/windows/viewer-smoke.cjs "$env:LOCALAPPDATA\LanRemoteBuild\work\build
 Replace the final web directory with the extracted ZIP's Web folder to test packaged assets.
 
 To test audio, set `$env:LANREMOTE_TEST_AUDIO='1'` before running the Node command. This plays a quiet one-second tone over the PC's default media output, checks for advancing WebRTC samples, audio energy and playback time, and tests mute and unmute. It saves no recordings.
+
+For browser pairing run the following with the same NODE_PATH. The Mesh browser test intercepts the test origin in Chrome and verifies the signature purposes without communicating with Cloudflare. The native test_mesh covers the corresponding approval, challenge, peer and revocation checks.
+
+    node tests/windows/mesh-browser-smoke.cjs web

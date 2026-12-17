@@ -45,6 +45,20 @@ std::wstring gInstallDir, gInstalledVersion;
 bool isUpdate() { return gMode == Mode::Install && !gInstalledVersion.empty(); }
 bool isRepair() { return isUpdate() && gInstalledVersion == gVersion; }
 
+bool hasOtherArchitecture() {
+    // Registry views are shared on 32-bit Windows. Only check the alternate
+    // view on Windows systems where both architectures can be installed.
+    SYSTEM_INFO info{};
+    GetNativeSystemInfo(&info);
+    if (info.wProcessorArchitecture == PROCESSOR_ARCHITECTURE_INTEL) return false;
+    wchar_t dir[MAX_PATH]{};
+    DWORD size = sizeof(dir);
+    const DWORD view = sizeof(void*) == 8 ? RRF_SUBKEY_WOW6432KEY : RRF_SUBKEY_WOW6464KEY;
+    return RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\LanRemote", L"InstallLocation",
+                        RRF_RT_REG_SZ | view, nullptr, dir, &size) == ERROR_SUCCESS &&
+           dir[0] && tv::fs::exists(tv::fs::join(dir, L"LanRemote.exe"));
+}
+
 void detectInstallation() {
     if (!tv::fs::exists(tv::fs::join(gInstallDir, L"LanRemote.exe"))) return;
     for (auto root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
@@ -451,7 +465,7 @@ void paintWindow() {
         textLine(L"LanRemote", gFmtSemi.Get(), 68, 20, 110, 26, cInk);
         const auto arch = sizeof(void*) == 8 ? L"Windows x64" : L"Windows x86";
         textLine(std::wstring(arch) + L"   /   " + gVersion, gFmtSmall.Get(), 162, 20, 245, 26, cMuted);
-        const auto title = gMode == Mode::Uninstall ? T(i18n::Key::InstUninstallTitle) :
+        const auto title = gState == State::Error ? std::wstring(L"Setup could not continue") : gMode == Mode::Uninstall ? T(i18n::Key::InstUninstallTitle) :
             isRepair() ? L"Repair LanRemote" : isUpdate() ? L"Update LanRemote" : L"Install LanRemote";
         textLine(title, gFmtTitle.Get(), 28, 66, 496, 36, cInk);
         const auto subtitle = gMode == Mode::Uninstall ? T(i18n::Key::InstUninstallBody) :
@@ -781,6 +795,11 @@ int installer::runInstaller(HINSTANCE instance, int show) {
         LocalFree(argv);
     }
 
+    if (gMode == Mode::Install && !runUninstallWorker && !isUpdate() && hasOtherArchitecture()) {
+        if (silent || runInstallWorker) { CoUninitialize(); return 1; }
+        gState = State::Error;
+        gErrorMsg = sizeof(void*) == 8 ? L"Use the x86 installer to update this PC." : L"Use the x64 installer to update this PC.";
+    }
     if (runInstallWorker) {
         std::wstring err;
         bool ok = performInstall(workerDir, workerSvc, workerDesk, err);

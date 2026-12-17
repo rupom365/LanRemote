@@ -23,7 +23,7 @@ Set-Location android
 
 Find the debug APK at `android/app/build/outputs/apk/debug/app-debug.apk`. No release signing key is included. The client uses Android System WebView for streaming. Test on the same trusted network as the Windows host.
 
-Use the Windows scripts with -Architecture x86 for 32-bit builds or -Architecture x64 for 64-bit. Use a fresh PowerShell session for each architecture.
+Use the Windows scripts with -Architecture x86 for 32-bit builds or -Architecture x64 for 64-bit. Each architecture uses its own build directory and TLS libraries.
 
 ## Release builds
 

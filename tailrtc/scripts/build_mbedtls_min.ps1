@@ -23,7 +23,7 @@ $mbedUrl = "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-$mbedV
 $mbedSha256 = 'ec35b18a6c593cf98c3e30db8b98ff93e8940a8c4e690e66b41dfc011d678110'
 
 $depsDir = Split-Path $CacheDir -Parent
-$srcParent = Join-Path $depsDir 'src'
+$srcParent = Join-Path $depsDir "src-$Architecture"
 $srcDir = Join-Path $srcParent "mbedtls-$mbedVersion"
 $buildDir = Join-Path $depsDir "build-mbedtls-$mbedVersion-$Architecture"
 $buildSrvDir = Join-Path $depsDir "build-mbedtls-srv-$mbedVersion-$Architecture"
