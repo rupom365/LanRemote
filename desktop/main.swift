@@ -247,8 +247,12 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         revoke.title=active ? "Stop sharing and revoke" : "Revoke device"
     }
 }
-let application = NSApplication.shared
-let panel = Panel()
-application.setActivationPolicy(.regular)
-application.delegate = panel
-application.run()
+@main struct LanRemote {
+    @MainActor static func main() {
+        let application = NSApplication.shared
+        let panel = Panel()
+        application.setActivationPolicy(.regular)
+        application.delegate = panel
+        withExtendedLifetime(panel) { application.run() }
+    }
+}

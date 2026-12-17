@@ -62,11 +62,8 @@ ln -s usr/bin/lanremote "$dir/AppRun"
 ln -s usr/share/applications/lanremote.desktop "$dir/lanremote.desktop"
 ln -s usr/share/icons/hicolor/256x256/apps/lanremote.png "$dir/lanremote.png"
 ln -s lanremote.png "$dir/.DirIcon"
-url=https://api.github.com/repos/AppImage/type2-runtime/releases/latest
-asset=$(curl -fsSL --retry 3 "$url" | jq -ce '.assets[]|select(.name=="runtime-x86_64")')
-hash=$(jq -r '.digest | split(":")[1]' <<<"$asset")
-[[ "$hash" =~ ^[a-f0-9]{64}$ ]]
-curl -fsSL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-x86_64 -o build/runtime
+hash=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+curl -fsSL --retry 3 https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 -o build/runtime
 echo "$hash  build/runtime" | sha256sum -c -
 mksquashfs "$dir" build/image -root-owned -noappend -comp xz -no-progress
 cat build/runtime build/image > "dist/$base-x86_64.AppImage"
