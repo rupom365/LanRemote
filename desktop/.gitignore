@@ -1,4 +1,3 @@
-node_modules/
+build/
 dist/
 helpers/mac-input
-icon.png
