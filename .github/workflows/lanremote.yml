@@ -4,12 +4,18 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      retry_run:
+        description: Optional failed tag run ID to resume publishing its packages
+        type: string
+        required: false
 
 permissions:
   contents: read
 
 jobs:
   windows:
+    if: inputs.retry_run == ''
     name: Windows ${{ matrix.arch }}
     runs-on: windows-2025
     timeout-minutes: 35
@@ -51,6 +57,7 @@ jobs:
           compression-level: 0
 
   android:
+    if: inputs.retry_run == ''
     name: Android release
     runs-on: ubuntu-latest
     timeout-minutes: 35
@@ -99,14 +106,40 @@ jobs:
           compression-level: 0
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
     needs: [windows, android]
+    if: >-
+      always() && !cancelled() &&
+      ((startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && needs.android.result == 'success') ||
+       (github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.retry_run != ''))
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: write
     steps:
+      - name: Validate tagged build
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.retry_run || github.run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          data=$(gh api "$repo/actions/runs/$RUN")
+          tag=$(jq -er .head_branch <<< "$data")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(gh api "$repo/commits/$tag" --jq .sha)
+          jq -e --arg sha "$sha" --arg repo "$GITHUB_REPOSITORY" '
+            .event == "push" and .path == ".github/workflows/lanremote.yml" and
+            .head_repository.full_name == $repo and .head_sha == $sha' <<< "$data"
+          gh api "$repo/actions/runs/$RUN/jobs" | jq -e '
+            [.jobs[] | select(.conclusion == "success") | .name] |
+            contains(["Windows x86","Windows x64","Android release"])'
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.retry_run || github.run_id }}
           pattern: LanRemote-*
           merge-multiple: true
           path: dist
@@ -114,10 +147,30 @@ jobs:
         working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.build.outputs.tag }}
         run: |
           set -euo pipefail
           files=(*.apk *.exe *.zip)
           test "${#files[@]}" -eq 9
-          test -f "LanRemote-${GITHUB_REF_NAME#v}-windows-x64-setup.exe"
+          for arch in x64 x86; do
+            test -s "LanRemote-${TAG#v}-windows-$arch-setup.exe"
+            test -s "LanRemote-${TAG#v}-windows-$arch.zip"
+          done
           sha256sum "${files[@]}" > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "LanRemote $GITHUB_REF_NAME" --notes "Windows installers and portable ZIPs are unsigned. Android APKs are release-signed. Use the universal APK if unsure. The new dev.rupom.lanremote package requires fresh pairing. See the repository README for Mesh setup." "${files[@]}" SHA256SUMS.txt
+          repo="repos/$GITHUB_REPOSITORY"
+          notes="Windows installers and portable ZIPs are unsigned. Android APKs are release-signed. Use the universal APK if unsure. The new dev.rupom.lanremote package requires fresh pairing. See the repository README for Mesh setup."
+          if ! gh api "$repo/releases/tags/$TAG" > release.json; then
+            gh api -X POST "$repo/releases" -f tag_name="$TAG" -f name="LanRemote $TAG" -f make_latest=false -f body="Uploading packages and checksums." > release.json
+          fi
+          id=$(jq -er .id release.json)
+          for file in "${files[@]}" SHA256SUMS.txt; do
+            if ! jq -e --arg f "$file" '.assets[] | select(.name == $f)' release.json >/dev/null; then
+              gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
+          gh api "$repo/releases/$id" > uploaded.json
+          for file in "${files[@]}" SHA256SUMS.txt; do
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            jq -e --arg f "$file" --arg d "sha256:$hash" '.assets[] | select(.name == $f and .state == "uploaded" and .digest == $d)' uploaded.json >/dev/null
+          done
+          gh api -X PATCH "$repo/releases/$id" -f body="$notes" -f make_latest=true --silent
