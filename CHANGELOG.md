@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.5.0 (2026-12-17)
+
+- Windows x64 and x86 installers and portable packages, with update and repair screens.
+- Pair a browser or Android directly through Cloudflare Mesh with approval on Windows.
+- Vertical single-finger scrolling and adjustable touch scroll speed.
+- Android 1.5.0 uses dev.rupom.lanremote and a new release signing key. Existing installations require separate pairing.
+- GitHub Actions builds and tests both Windows architectures and signs four Android ABI variants plus a universal APK.
+
 ## v2.4.0 (2026-12-15)
 
 - Paired release of LanRemote for Windows 2.4.0 and Android 1.4.0.

@@ -73,6 +73,7 @@ function createTouchHarness({
   videoHeight = 900,
   dpr = 2,
   initialMode = 'trackpad',
+  scrollPrefs,
   touchViewer = true,
   initialPos = { x: 0.5, y: 0.5 },
 } = {}) {
@@ -177,6 +178,7 @@ function createTouchHarness({
     softKeyboard,
     onPrimaryTap: () => taps.push('tap'),
     mode: () => curMode,
+    scrollPrefs,
     state,
     modifiers: () => 0,
     pointAt,
@@ -308,8 +310,8 @@ test('two-finger scroll locks on parallel travel with inverted wheel deltas', ()
   assert.equal(h.zoom.scale, 1);
   const wheels = h.sent.filter((m) => m.type === 'wheel');
   assert.equal(wheels.length, 1);
-  assert.equal(wheels[0].dx, -10);
-  assert.equal(wheels[0].dy, -20);
+  assert.equal(wheels[0].dx, -30);
+  assert.equal(wheels[0].dy, -60);
 
   // Subsequent spread stays locked in scroll mode (does not switch to pinch)
   h.dispatchTouch('touchmove', [[120, 435], [300, 435]]);
@@ -317,7 +319,7 @@ test('two-finger scroll locks on parallel travel with inverted wheel deltas', ()
   const wheels2 = h.sent.filter((m) => m.type === 'wheel');
   assert.equal(wheels2.length, 2);
   assert.equal(wheels2[1].dx === 0, true);
-  assert.equal(wheels2[1].dy, -15);
+  assert.equal(wheels2[1].dy, -45);
 });
 
 test('three-finger pan moves zoomed frame and clamps cursor on touchend', () => {
@@ -599,4 +601,25 @@ test('createDesktopView handles fit vs actual pixel scaling and scroll offsets',
   view.setViewMode('fit');
   assert.equal(stageClasses.contains('actualPixels'), false);
   assert.ok(Math.abs(view.frame.width - 1000) < 1e-6);
+});
+
+test('vertical swipes scroll without clicking, even after a direction change', () => {
+  for (const initialMode of ['direct', 'trackpad']) {
+    const h = createTouchHarness({ initialMode, scrollPrefs: () => ({scrollSpeed: 5}) });
+    h.dispatchTouch('touchstart', [[130,400]]);
+    h.dispatchTouch('touchmove', [[131,396]]);
+    h.dispatchTouch('touchmove', [[130,380]]);
+    h.dispatchTouch('touchmove', [[154,378]]);
+    h.dispatchTouch('touchend', []);
+    assert.deepEqual(h.sent.filter(e => e.type === 'wheel').map(e => e.dy), [100, 10]);
+    assert.equal(h.pointerEvents.some(e => e.action === 'down'), false);
+  }
+});
+
+test('pointer setting preserves vertical direct drag', () => {
+  const h = createTouchHarness({initialMode:'direct',scrollPrefs: () => ({swipeScroll:false})});
+  h.dispatchTouch('touchstart', [[150,400]]);
+  h.dispatchTouch('touchmove', [[150,365]]);
+  h.dispatchTouch('touchend', []);
+  assert.deepEqual(h.pointerEvents.map(e => e.action), ['down','move','up']);
 });

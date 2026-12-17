@@ -1,10 +1,11 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('x64')][string]$Architecture = 'x64',
+    [ValidateSet('x64','x86')][string]$Architecture = 'x64',
     [string]$InstallDir = $(if ($env:TAILRTC_MBEDTLS_PREFIX) { $env:TAILRTC_MBEDTLS_PREFIX } else { Join-Path (Split-Path $PSScriptRoot -Parent) '.deps\mbedtls-min' }),
     [string]$CacheDir = $(Join-Path (Split-Path $PSScriptRoot -Parent) '.deps\cache')
 )
 $ErrorActionPreference = 'Stop'
+$platform = if ($Architecture -eq 'x86') {'Win32'} else {'x64'}
 
 $tailrtcDir = Split-Path $PSScriptRoot -Parent
 $configFile = Join-Path $tailrtcDir 'third_party\mbedtls_tailrtc_config.h'
@@ -89,7 +90,7 @@ foreach ($alt in $altFiles) {
 
 $cFlags = '/O1 /Ob0 /Gy /Gw /GL /DNDEBUG'
 Write-Output "Configuring minimal Mbed TLS $mbedVersion ($Architecture)..."
-& cmake -S $srcDir -B $buildDir -A $Architecture `
+& cmake -S $srcDir -B $buildDir -A $platform `
     "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW" `
     "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" `
     "-DCMAKE_INSTALL_PREFIX=$InstallDir" `
@@ -115,7 +116,7 @@ if ($LASTEXITCODE -ne 0) { throw 'CMake install failed for Mbed TLS' }
 # Build DTLS-server-only mbedtls_srv.lib (omits MBEDTLS_SSL_CLI_C for Windows Host binary)
 $cFlagsSrv = "$cFlags /DTAILRTC_DTLS_SERVER_ONLY=1"
 Write-Output "Configuring DTLS-server-only Mbed TLS $mbedVersion ($Architecture)..."
-& cmake -S $srcDir -B $buildSrvDir -A $Architecture `
+& cmake -S $srcDir -B $buildSrvDir -A $platform `
     "-DCMAKE_POLICY_DEFAULT_CMP0091=NEW" `
     "-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded" `
     "-DCMAKE_C_FLAGS_RELEASE=$cFlagsSrv" `

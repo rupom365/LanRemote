@@ -453,7 +453,7 @@ export function inputSender(channel, mouseChannel) {
   return sender;
 }
 
-export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, onPrimaryTap, send, cancelPending, mode, onBeforePaste, onRemoteClipboardAction }) {
+export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboard, onPrimaryTap, send, cancelPending, mode, scrollPrefs, onBeforePaste, onRemoteClipboardAction }) {
   const rawTransmit = send;
   let wireButtons = 0;
   function transmit(event) {
@@ -878,6 +878,7 @@ export function installInput({ stage, zoom, touchViewer, touchCursor, softKeyboa
     touchCursor,
     softKeyboard,
     mode,
+    scrollPrefs,
     state,
     modifiers,
     pointAt,

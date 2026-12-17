@@ -22,4 +22,8 @@ docs/assets/lanremote/
 docs/handoff/*
 !docs/handoff/API.md
 # Upstream automation, sponsorship and templates belong to TailRemote.
-.github/
+.github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/lanremote.yml
+*.p12

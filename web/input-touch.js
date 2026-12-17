@@ -14,6 +14,7 @@ export function installTouchInput({
   softKeyboard,
   onPrimaryTap,
   mode,
+  scrollPrefs = () => null,
   state,
   modifiers,
   pointAt,
@@ -197,6 +198,11 @@ export function installTouchInput({
     );
   }
 
+  function scrollByTouch(dx, dy) {
+    const speed = Math.max(1, Math.min(6, Number(scrollPrefs()?.scrollSpeed) || 3));
+    send({ type: 'wheel', ...state.pos, dx: -dx * speed, dy: -dy * speed, modifiers: modifiers() });
+  }
+
   function endDrag() {
     if (gesture?.drag) pointer('up', 0, modifiers());
     clearTimeout(holdTimer);
@@ -229,8 +235,16 @@ export function installTouchInput({
         if (gesture.target) state.pos = gesture.target;
       } else if (direct) {
         const target = pointAt(p.x, p.y);
-        if (target) state.pos = target;
-        else gesture = null;
+        if (target) {
+          state.pos = target;
+          if (scrollPrefs()?.swipeScroll !== false) {
+            holdTimer = setTimeout(() => {
+              if (!gesture || gesture.moved) return;
+              gesture.drag = true;
+              pointer('down', 0, modifiers());
+            }, 480);
+          }
+        } else gesture = null;
       } else {
         moveTrackpad(0, 0);
         pointer('move', 0, modifiers());
@@ -273,13 +287,20 @@ export function installTouchInput({
             clampCursorToViewport();
           }
         } else if (g.target) {
-          send({ type: 'wheel', ...state.pos, dx: -dx, dy: -dy, modifiers: modifiers() });
+          scrollByTouch(dx, dy);
         }
         g.span = distance;
       } else {
+        // Lock the gesture before sending a button down. A hold always means drag.
+        if (!g.moved && !g.drag && g.count === 1 && !state.buttons && scrollPrefs()?.swipeScroll !== false) {
+          if (travel < 8) return;
+          if (Math.abs(dy) > Math.abs(dx) * 1.25) g.kind = 'scroll';
+        }
         if (!g.moved && travel < 3) return;
         clearTimeout(holdTimer);
-        if (g.kind === 'pan') {
+        if (g.kind === 'scroll') {
+          scrollByTouch(0, dy);
+        } else if (g.kind === 'pan') {
           zoom.panBy(dx, dy);
         } else {
           if (g.direct) {

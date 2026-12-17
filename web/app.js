@@ -65,6 +65,8 @@ const DEFAULTS = {
   dataSaver: false,
   audio: true,
   touch: 'trackpad',
+  swipeScroll: true,
+  scrollSpeed: 3,
   view: 'fit',
   hud: false,
 };
@@ -611,6 +613,7 @@ function startViewer() {
     softKeyboard: $('softKeyboard'),
     onPrimaryTap: () => onPrimaryTap(),
     mode: () => prefs?.touch || 'trackpad',
+    scrollPrefs: getPrefs,
     send: (data) => host?.permissions?.input !== false && (current?.sendInput(data) ?? false),
     cancelPending: () => current?.sendInput.cancelPending?.(),
     onBeforePaste: transfer.syncClipboardBeforePaste,

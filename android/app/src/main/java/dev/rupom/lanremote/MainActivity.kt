@@ -1,4 +1,4 @@
-package com.lanremote.app
+package dev.rupom.lanremote
 
 import android.content.Intent
 import android.graphics.Typeface
@@ -17,8 +17,8 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.*
-import com.lanremote.app.data.*
-import com.lanremote.app.net.*
+import dev.rupom.lanremote.data.*
+import dev.rupom.lanremote.net.*
 import kotlinx.coroutines.*
 
 class MainActivity : AppCompatActivity() {
@@ -198,7 +198,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { connect(pc) }
             })
         })
-        pc.mesh?.let { remote ->
+        pc.mesh?.takeUnless { it == pc.endpoint }?.let { remote ->
             body.addView(row().apply {
                 stretch(label(remote.display, 13).apply { typeface = Typeface.MONOSPACE })
                 addView(MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
@@ -241,6 +241,10 @@ class MainActivity : AppCompatActivity() {
             for (pc in computers) {
                 val status = card(saved, pc, true)
                 launch {
+                    if (pc.endpoint.isMesh()) {
+                        status.text = if (LanNetworks.meshNetwork(pc.endpoint) != null) "Via Mesh" else "Connect Cloudflare One"
+                        return@launch
+                    }
                     val online = HostApi.hello(pc.endpoint, 1800) is HelloResult.Ok
                     status.text = if (online) getString(R.string.status_online) else getString(R.string.status_offline)
                     if (online) status.setTextColor(getColor(R.color.status_online))
@@ -299,7 +303,7 @@ class MainActivity : AppCompatActivity() {
     private fun edit(pc: Computer?) {
         val name = field("Name (optional)", pc?.name.orEmpty())
         val address = field("IP or IP:port", pc?.endpoint?.display.orEmpty())
-        val mesh = field("Cloudflare Mesh IP (optional)", pc?.mesh?.display.orEmpty())
+        val mesh = field("Alternate Mesh IP (optional)", pc?.mesh?.takeUnless { it == pc.endpoint }?.display.orEmpty())
         val form = column(20).apply {
             addView(address)
             address.helperText = "Example: 192.168.1.42:" + port
@@ -307,18 +311,23 @@ class MainActivity : AppCompatActivity() {
             addView(name)
             gap(12)
             addView(mesh)
-            mesh.helperText = "For remote access, pair locally first. Copy the address from Cloudflare Mesh on your PC."
+            mesh.helperText = "Enter the Mesh address above for remote-only access, or here as a second route to a local PC."
         }
         val prompt = dialog().setTitle(if (pc == null) getString(R.string.sheet_add_title) else getString(R.string.sheet_edit_title))
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton(getString(R.string.action_cancel), null)
             .setPositiveButton(getString(R.string.action_save), null).show()
         prompt.getButton(-1).setOnClickListener {
-            val ep = Endpoint.parse(address.value(), port)
-            if (ep == null || !ep.isLocal()) {
-                address.error = "Enter a private IPv4 address and valid port"
+            val ep = Endpoint.parse(address.value().ifBlank { mesh.value() }, port)
+            if (ep == null || (!ep.isLocal() && !ep.isMesh())) {
+                address.error = "Enter a LAN or Mesh IPv4 address and valid port"
                 return@setOnClickListener
             }
-            val remote = Endpoint.parse(mesh.value(), ep.port)
+            val alternate = Endpoint.parse(mesh.value(), ep.port)
+            if (ep.isMesh() && mesh.value().isNotBlank() && alternate != ep) {
+                mesh.error = "Use the second field only with a local address"
+                return@setOnClickListener
+            }
+            val remote = if (ep.isMesh()) ep else alternate
             if (mesh.value().isNotBlank() && remote?.isMesh() != true) {
                 mesh.error = "Use a Mesh IP from 100.96.x.x to 100.111.x.x"
                 return@setOnClickListener
@@ -346,9 +355,10 @@ class MainActivity : AppCompatActivity() {
         connection = lifecycleScope.launch {
             val login = HostApi.trust(remote, pc.id, false)
             if (login == null || LanNetworks.meshNetwork(remote) != network) {
-                dialog().setTitle("Mesh unavailable")
-                    .setMessage("Check Cloudflare One on both devices. Pair on your local network, then enable Mesh and allow this phone on the PC.")
-                    .setPositiveButton(android.R.string.ok, null).show()
+                dialog().setTitle("Connect over Mesh")
+                    .setMessage("Check Cloudflare One and this phone's access on the PC. To pair a new device, open Cloudflare Mesh on Windows and choose Pair device.")
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .setPositiveButton("Pair with PC") { _, _ -> pairMesh(pc, remote) }.show()
                 return@launch
             }
             SessionCookies.install(remote, login.cookies)
@@ -357,7 +367,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun pairMesh(pc: Computer, remote: Endpoint) {
+        connection = lifecycleScope.launch {
+            val result = HostApi.trust(remote, pc.id, true)
+                ?: return@launch toast("Check Mesh access and open Pair device on the PC first.")
+            dialog().setTitle(result.code)
+                .setMessage("Compare this code with the one on the PC. Approve only if they match, then tap Connect.")
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_connect) { _, _ -> connectMesh(pc, remote) }.show()
+        }
+    }
+
     private fun connect(pc: Computer) {
+        if (pc.endpoint.isMesh()) return connectMesh(pc, pc.endpoint)
         if (connection?.isActive == true) return
         val ep = pc.endpoint
         if (!ep.isLocal()) return toast("Use a private IPv4 address")

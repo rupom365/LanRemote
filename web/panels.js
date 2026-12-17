@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id);
 export function formatNetworkPath(path) {
   if (!path) return '';
   if (path === 'direct') return 'Direct';
+  if (path === 'mesh') return 'Cloudflare Mesh';
   return '';
 }
 
@@ -411,6 +412,19 @@ export function installPanels({
       },
     );
     content.append(el('p', t('panel.streamModeDesc'), 'sub'));
+    if (touchViewer) {
+      segmentedField(content, 'Vertical swipe', [['scroll', 'Scroll'], ['pointer', 'Pointer']],
+        prefs.swipeScroll ? 'scroll' : 'pointer', value => {
+          prefs.swipeScroll = value === 'scroll';
+          save();
+        });
+      segmentedField(content, 'Scroll speed', [[1, 'Slow'], [3, 'Normal'], [5, 'Fast']],
+        prefs.scrollSpeed, value => {
+          prefs.scrollSpeed = value;
+          save();
+        });
+      content.append(el('p', 'Swipe up or down to scroll. Hold before dragging. Two fingers always scroll or pinch to zoom.', 'sub'));
+    }
     segmentedField(
       content,
       t('panel.statsHud'),

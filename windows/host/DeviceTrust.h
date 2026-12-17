@@ -15,6 +15,7 @@ struct DeviceTrust {
     std::vector<Challenge> challenges;
     std::vector<Login> logins;
     Device pending;
+    bool pairingMesh = false;
     uint64_t pairingUntil = 0;
 
     void load();

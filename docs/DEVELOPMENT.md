@@ -23,4 +23,12 @@ Set-Location android
 
 Find the debug APK at `android/app/build/outputs/apk/debug/app-debug.apk`. No release signing key is included. The client uses Android System WebView for streaming. Test on the same trusted network as the Windows host.
 
-The inherited release workflows and upstream scripts target TailRemote. Use the local commands above for LanRemote builds.
+Use the Windows scripts with -Architecture x86 for 32-bit builds or -Architecture x64 for 64-bit. Use a fresh PowerShell session for each architecture.
+
+## Release builds
+
+The LanRemote workflow runs on main, version tags and manual dispatch. The two Windows jobs build and test the installers and portable ZIPs. Android uses JDK 21, platform 36.1, build tools 36.0.0 and the checked-in Gradle wrapper. Run ./gradlew assembleRelease -PsplitApks=true to produce arm64-v8a, armeabi-v7a, x86, x86_64 and universal APKs. Since the client currently has no native libraries the variants can be very similar in size.
+
+For local signing set LANREMOTE_KEYSTORE to a PKCS12 file and LANREMOTE_STORE_PASSWORD to the password. The default alias is lanremote. CI signs after compilation with LANREMOTE_KEYSTORE_BASE64 and LANREMOTE_STORE_PASSWORD from repository secrets. The workflow checks the signing certificate fingerprint before publishing artifacts. Keep keys out of Git. Restrict repository write access to trusted maintainers.
+
+A v-prefixed tag matching the Windows version publishes nine files and SHA256SUMS.txt to GitHub Releases when all jobs pass. Main branch builds upload workflow artifacts only.

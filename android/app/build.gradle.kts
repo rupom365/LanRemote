@@ -3,7 +3,7 @@ plugins {
 }
 
 android {
-    namespace = "com.lanremote.app"
+    namespace = "dev.rupom.lanremote"
 
     compileSdk {
         version = release(36) {
@@ -12,15 +12,36 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.lanremote.app"
+        applicationId = "dev.rupom.lanremote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.5.0"
+    }
+
+    // Keep debug installs small. CI builds all release filters plus the universal APK.
+    if (providers.gradleProperty("splitApks").orNull == "true") {
+        splits.abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            isUniversalApk = true
+        }
+    }
+
+    val keyFile = providers.environmentVariable("LANREMOTE_KEYSTORE").orNull
+    if (keyFile != null) {
+        signingConfigs.create("distribution") {
+            storeFile = file(keyFile)
+            storePassword = System.getenv("LANREMOTE_STORE_PASSWORD")
+            keyAlias = System.getenv("LANREMOTE_KEY_ALIAS") ?: "lanremote"
+            keyPassword = System.getenv("LANREMOTE_KEY_PASSWORD") ?: storePassword
+        }
     }
 
     buildTypes {
         release {
+            if (keyFile != null) signingConfig = signingConfigs.getByName("distribution")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

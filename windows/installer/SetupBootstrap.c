@@ -456,7 +456,7 @@ static int extract_tar(const uint8_t *data, size_t size, const wchar_t *stageDir
     return 1;
 }
 
-void WINAPI wWinMainCRTStartup(void) {
+void __cdecl wWinMainCRTStartup(void) {
     const wchar_t *fullCmd = GetCommandLineW();
     const wchar_t *extraArgs = skip_argv0(fullCmd);
     int silent = is_silent_cmdline(extraArgs);

@@ -1,7 +1,7 @@
-package com.lanremote.app.data
+package dev.rupom.lanremote.data
 
-import com.lanremote.app.net.Endpoint
-import com.lanremote.app.net.isMesh
+import dev.rupom.lanremote.net.Endpoint
+import dev.rupom.lanremote.net.isMesh
 import org.json.JSONArray
 import org.json.JSONObject
 

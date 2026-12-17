@@ -43,6 +43,7 @@ struct Screen { std::wstring name; int width = 0, height = 0, hz = 0; bool prima
 struct Trusted { std::string id; std::wstring name; bool mesh = false; };
 struct Direct {
     bool meshEnabled = false, meshAudio = false, meshInput = false, meshClipboard = false, meshFiles = false;
+    bool pairingMesh = false;
     int pairSeconds = 0;
     Trusted pending;
     std::vector<Trusted> trusted;
@@ -305,6 +306,7 @@ Direct readDirect(JsonVal d) {
     o.meshClipboard = d.boolean("meshClipboard", false);
     o.meshFiles = d.boolean("meshFiles", false);
     auto trust = d["trust"];
+    o.pairingMesh = trust.boolean("pairingMesh", false);
     o.pairSeconds = trust.i32("seconds", 0);
     auto device = [](JsonVal v) { return Trusted{v.str("id"), i18n::toWide(v.str("name")), v.boolean("mesh", false)}; };
     o.pending = device(trust["pending"]);
@@ -876,7 +878,10 @@ void pageSecurity() {
     });
     section(L"Trusted devices");
     std::vector<Row> devices;
-    if (!d.pairSeconds) {
+    if (d.pairSeconds && d.pairingMesh) {
+        devices.push_back(buttonRow(L"trust.remote", 0xE753, L"Pairing over Mesh", L"Review the request on the Cloudflare Mesh page.",
+            L"Review", Btn::Normal, [] { page = Page::Mesh; scrollY = 0; redraw(); }));
+    } else if (!d.pairSeconds) {
         const bool ready = d.enabled && d.passwordSet && d.requirePassword;
         devices.push_back(buttonRow(L"trust.begin", 0xE8EA, L"Add trusted device",
             !ready ? L"Enable remote access and require a password first." :
@@ -916,7 +921,7 @@ void pageMesh() {
     auto& d = m.direct;
     const bool ready = d.requirePassword && d.passwordSet && d.enabled;
     const bool idle = m.devices.empty();
-    heading(L"Cloudflare Mesh", L"Remote access for paired phones. Local connections work independently.");
+    heading(L"Cloudflare Mesh", L"Remote access for paired phones and browsers.");
     auto adapter = std::find_if(d.addresses.begin(), d.addresses.end(), [](const Address& a) {
         return a.label.starts_with(L"Cloudflare Mesh");
     });
@@ -931,9 +936,29 @@ void pageMesh() {
                 L"Setup guide", Btn::Normal, [] {
                     ShellExecuteW(nullptr, L"open", L"https://developers.cloudflare.com/cloudflare-one/setup/replace-vpn/device-to-device/", nullptr, nullptr, SW_SHOWNORMAL);
                 }) :
-            buttonRow(L"mesh.copy", 0xE968, adapter->url, L"On Android, edit the saved PC and enter this Mesh address.",
+            buttonRow(L"mesh.copy", 0xE968, adapter->url, L"Open in a browser or add this address in the Android app.",
                 L"Copy", Btn::Normal, [url=adapter->url] { copyText(url); })
     });
+    section(L"Pair over Mesh");
+    if (d.pairSeconds && d.pairingMesh) {
+        std::vector<Row> requests;
+        requests.push_back(buttonRow(L"mesh.cancel", 0xE823, L"Pairing open for " + std::to_wstring(d.pairSeconds) + L"s",
+            L"Select Pair with PC in the browser or app. Viewing is paused.", L"Cancel", Btn::Normal, [] { manageTrust("cancel"); }));
+        if (!d.pending.id.empty()) {
+            auto code = deviceCode(d.pending.id);
+            requests.push_back(buttonRow(L"mesh.review", 0xE73E, L"Match code  " + code, d.pending.name, L"Review", Btn::Primary,
+                [id=d.pending.id, code] {
+                    confirm(L"Trust this device over Mesh?", L"Approve only if " + code + L" matches. This grants password-free local and Mesh access.",
+                            L"Approve", false, [id] { manageTrust("approveMesh", id); });
+                }));
+        }
+        rows(requests);
+    } else {
+        rows({buttonRow(L"mesh.begin", 0xE8EA, L"Add a phone or browser",
+            !idle ? L"Disconnect viewers first." : d.pairSeconds ? L"Finish local pairing in Security first." :
+            L"Open a two-minute window and compare codes here.", L"Pair device", Btn::Primary,
+            [] { manageTrust("beginMesh"); }, ready && idle && d.meshEnabled && !d.pairSeconds)});
+    }
     section(L"Remote permissions");
     auto permission = [](bool allowed, const wchar_t* detail) -> std::wstring {
         return allowed ? detail : L"Blocked for all connections in Security.";
@@ -960,8 +985,8 @@ void pageMesh() {
                              L"Allow", false, [id] { manageTrust("grantMesh", id); });
             }, item.mesh || (ready && idle)));
     }
-    if (devices.empty()) devices.push_back(buttonRow(L"mesh.pair", 0xE72E, L"Pair on your local network first",
-        L"Add a trusted device in Security, then grant access here.", L"Security", Btn::Normal, [] { page = Page::Security; scrollY = 0; redraw(); }));
+    if (devices.empty()) devices.push_back(buttonRow(L"mesh.pair", 0xE72E, L"No approved devices yet",
+        L"Pair above or add a local device in Security.", L"Security", Btn::Normal, [] { page = Page::Security; scrollY = 0; redraw(); }));
     rows(devices);
 }
 

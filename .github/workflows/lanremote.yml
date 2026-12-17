@@ -1,0 +1,122 @@
+name: LanRemote builds
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows ${{ matrix.arch }}
+    runs-on: windows-2025
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test viewer
+        run: node --test tests/*.test.mjs
+      - name: Build, test and package
+        shell: pwsh
+        env:
+          ARCH: ${{ matrix.arch }}
+          LANREMOTE_ALLOW_OVER_500KB: '1'
+        run: |
+          $cache = Join-Path $env:RUNNER_TEMP 'LanRemoteBuild'
+          ./windows/build.ps1 -Architecture $env:ARCH -Cache $cache -UnitTests -HttpTests
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          ctest --test-dir "$cache/build-$env:ARCH" -C Release --output-on-failure
+          if ($LASTEXITCODE) { throw 'Unit tests failed' }
+          python tests/windows/test_http_contract.py --host "$cache/build-$env:ARCH/Release/lanremote-http-test.exe"
+          if ($LASTEXITCODE) { throw 'HTTP tests failed' }
+          ./windows/release.ps1 -Architecture $env:ARCH -Cache $cache -SkipBuild -SignThumbprint ''
+          if (!(Test-Path "dist/*-$env:ARCH-setup.exe") -or !(Test-Path "dist/*-$env:ARCH.zip")) { throw 'Missing packages' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LanRemote-Windows-${{ matrix.arch }}
+          path: |
+            dist/*-setup.exe
+            dist/*.zip
+          if-no-files-found: error
+          compression-level: 0
+
+  android:
+    name: Android release
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+      - name: Compile universal and ABI release APKs
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease -PsplitApks=true lintDebug
+      - name: Sign and verify all five APKs
+        shell: bash
+        env:
+          KEY_B64: ${{ secrets.LANREMOTE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.LANREMOTE_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/lanremote.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$key"
+          unset KEY_B64
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          out=android/app/build/outputs/apk/release
+          version=$(jq -er '.elements[0].versionName' "$out/output-metadata.json")
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+            source="$out/app-$abi-release-unsigned.apk"
+            target="dist/LanRemote-$version-android-$abi.apk"
+            "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias lanremote --ks-pass env:STORE_PASSWORD --out "$target" "$source"
+            "$tools/apksigner" verify --print-certs "$target" | grep -F '7dca68a0e4e9389843712dc4aa8445b1eb5d0063c69fb305f2814094880cc163'
+            "$tools/aapt" dump badging "$target" | grep -F "package: name='dev.rupom.lanremote'"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LanRemote-Android-release
+          path: dist/*.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: LanRemote-*
+          merge-multiple: true
+          path: dist
+      - name: Publish verified packages
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          files=(*.apk *.exe *.zip)
+          test "${#files[@]}" -eq 9
+          test -f "LanRemote-${GITHUB_REF_NAME#v}-windows-x64-setup.exe"
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "LanRemote $GITHUB_REF_NAME" --notes "Windows installers and portable ZIPs are unsigned. Android APKs are release-signed. Use the universal APK if unsure. The new dev.rupom.lanremote package requires fresh pairing. See the repository README for Mesh setup." "${files[@]}" SHA256SUMS.txt

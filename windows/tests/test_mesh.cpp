@@ -1,4 +1,17 @@
 #include "DirectNetwork.h"
+#include <windows.h>
+#include <bcrypt.h>
+#include <array>
+
+static std::string hex(const unsigned char* data, size_t len) {
+    std::string result;
+    for (size_t i = 0; i < len; ++i) {
+        char piece[3];
+        snprintf(piece, sizeof piece, "%02x", data[i]);
+        result += piece;
+    }
+    return result;
+}
 #include <cstdio>
 using namespace tv;
 #define CHECK(condition) do { if (!(condition)) { printf("failed at %d", __LINE__); return 1; } } while (0)
@@ -31,4 +44,47 @@ int main() {
     CHECK(trust.manage("blockMesh","phone",false,error));
     CHECK(!trust.findLogin(remote) && trust.findLogin(local) && query(false,peer)==403);
     CHECK(trust.manage("revoke","phone",false,error) && !trust.findLogin(local));
+
+    BCRYPT_KEY_HANDLE signer{};
+    CHECK(!BCryptGenerateKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, &signer, 256, 0));
+    CHECK(!BCryptFinalizeKeyPair(signer, 0));
+    unsigned char pub[sizeof(BCRYPT_ECCKEY_BLOB)+64];
+    ULONG count = 0;
+    CHECK(!BCryptExportKey(signer,nullptr,BCRYPT_ECCPUBLIC_BLOB,pub,sizeof pub,&count,0));
+    const auto deviceKey = hex(pub+sizeof(BCRYPT_ECCKEY_BLOB),64);
+    auto request = [&](bool pair, std::string nonce, std::string signature, const std::string& from) {
+        auto doc = MutJsonDoc::object();
+        doc.root().set("action",nonce.empty()?"challenge":"prove").set("key",deviceKey)
+            .set("pair",pair).set("nonce",nonce).set("signature",signature);
+        auto out = MutJsonDoc::object();
+        return trust.request(JsonDoc::parse(doc.dump()).root(),out.root(),cookie,error,from);
+    };
+    auto sign = [&](std::string purpose, const std::string& nonce) {
+        auto msg = "LanRemote-v1|" + purpose + "|" + nonce + "|" + deviceKey;
+        unsigned char digest[32], sig[64];
+        if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE,nullptr,0,reinterpret_cast<PUCHAR>(msg.data()),ULONG(msg.size()),digest,32)
+            || BCryptSignHash(signer,nullptr,digest,32,sig,64,&count,0)) return std::string{};
+        return hex(sig,64);
+    };
+    CHECK(trust.manage("begin",{},false,error));
+    CHECK(request(true,{},{},peer)==403);
+    CHECK(trust.manage("beginMesh",{},false,error));
+    CHECK(request(true,{},{},{})==403 && request(true,{},{},peer)==200);
+    auto nonce = trust.challenges.back().nonce;
+    auto sig = sign("mesh-pair",nonce);
+    CHECK(request(true,nonce,sig,"100.96.1.9")==401);
+    CHECK(request(true,nonce,sig,peer)==200 && cookie.empty());
+    const auto id = trust.pending.id;
+    CHECK(request(false,{},{},peer)==403 && !trust.manage("approve",id,false,error));
+    CHECK(trust.manage("approveMesh",id,false,error));
+    CHECK(request(false,{},{},peer)==200);
+    nonce = trust.challenges.back().nonce;
+    CHECK(request(false,nonce,sign("login",nonce),peer)==401);
+    CHECK(request(false,{},{},peer)==200);
+    nonce = trust.challenges.back().nonce;
+    sig = sign("mesh",nonce);
+    CHECK(request(false,nonce,sig,peer)==200 && !cookie.empty());
+    CHECK(request(false,nonce,sig,peer)==401);
+    CHECK(trust.manage("blockMesh",id,false,error) && !trust.findLogin(loginOwner(cookie)));
+    BCryptDestroyKey(signer);
 }

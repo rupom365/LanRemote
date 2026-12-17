@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('x64')][string]$Architecture='x64',
-    [string]$Version='2.4.0',
+    [ValidateSet('x64','x86')][string]$Architecture='x64',
+    [string]$Version='2.5.0',
     [string]$Cache=(Join-Path $env:LOCALAPPDATA 'LanRemoteBuild'),
     [switch]$Tests,
     [switch]$UnitTests,
@@ -12,10 +12,13 @@ $root=Split-Path $PSScriptRoot -Parent
 New-Item -ItemType Directory -Force $Cache | Out-Null
 $Cache=(Resolve-Path $Cache).Path
 
+if ($Architecture -eq 'x86') {
+    $env:TAILRTC_MBEDTLS_PREFIX = Join-Path $root 'tailrtc/.deps/mbedtls-min-x86'
+}
 & "$root/tailrtc/scripts/build_mbedtls_min.ps1" -Architecture $Architecture | Out-Host
 
 $build="$Cache/build-$Architecture"
-$platform='x64'
+$platform=if ($Architecture -eq 'x86') {'Win32'} else {'x64'}
 $buildUnitTests=if($Tests -or $UnitTests){'ON'}else{'OFF'}
 $buildHttpTests=if($HttpTests){'ON'}else{'OFF'}
 & cmake -S "$root/windows" -B $build -A $platform `

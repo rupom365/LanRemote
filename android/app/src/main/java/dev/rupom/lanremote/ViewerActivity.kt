@@ -1,4 +1,4 @@
-package com.lanremote.app
+package dev.rupom.lanremote
 
 import android.annotation.SuppressLint
 import android.content.pm.ActivityInfo
@@ -8,8 +8,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.LinkProperties
-import com.lanremote.app.net.LanNetworks
-import com.lanremote.app.net.SessionCookies
+import dev.rupom.lanremote.net.LanNetworks
+import dev.rupom.lanremote.net.SessionCookies
 import android.os.SystemClock
 import android.media.AudioManager
 import android.os.Bundle
@@ -22,7 +22,7 @@ import androidx.activity.addCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.*
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.lanremote.app.data.*
+import dev.rupom.lanremote.data.*
 
 class ViewerActivity : AppCompatActivity() {
     private var browser: WebView? = null

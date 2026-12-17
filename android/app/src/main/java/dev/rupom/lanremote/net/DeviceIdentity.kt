@@ -1,4 +1,4 @@
-package com.lanremote.app.net
+package dev.rupom.lanremote.net
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -18,7 +18,7 @@ internal class DeviceIdentity private constructor(val key: String, private val p
 
     fun sign(pair: Boolean, nonce: String, mesh: Boolean): String {
         require(nonce.matches(Regex("[0-9a-f]{32}")))
-        val purpose = if (pair) "pair" else if (mesh) "mesh" else "login"
+        val purpose = if (pair && mesh) "mesh-pair" else if (pair) "pair" else if (mesh) "mesh" else "login"
         val der = Signature.getInstance("SHA256withECDSA").run {
             initSign(privateKey)
             update("LanRemote-v1|$purpose|$nonce|$key".toByteArray())

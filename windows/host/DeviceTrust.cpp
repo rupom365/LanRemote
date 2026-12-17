@@ -74,12 +74,14 @@ void DeviceTrust::status(MutJsonVal out) const {
     for (const auto& d : devices) list.pushObj().set("name", d.name).set("id", d.id).set("mesh", d.mesh);
     const auto now = GetTickCount64();
     if (now < pairingUntil) {
+        out.set("pairingMesh", pairingMesh);
         out.set("seconds", uint64_t((pairingUntil - now + 999) / 1000));
         if (!pending.key.empty()) out.addObj("pending").set("name", pending.name).set("id", pending.id);
     }
 }
 void DeviceTrust::cancel() {
     pairingUntil = 0;
+    pairingMesh = false;
     pending = {};
     std::erase_if(challenges, [](const auto& c) { return c.pair; });
 }
@@ -90,15 +92,16 @@ void DeviceTrust::resetSessions() {
 }
 bool DeviceTrust::manage(const std::string& action, const std::string& id, bool persist, std::string& error) {
     if (action == "cancel") { cancel(); return true; }
-    if (action == "begin") {
+    if (action == "begin" || action == "beginMesh") {
         if (devices.size() >= 32) { error = "Remove a trusted device first (limit 32)."; return false; }
         cancel();
+        pairingMesh = action == "beginMesh";
         pairingUntil = GetTickCount64() + 120000;
         return true;
     }
     auto next = devices;
-    if (action == "approve") {
-        if (!pairing() || pending.key.empty() || pending.id != id) {
+    if (action == "approve" || action == "approveMesh") {
+        if (!pairing() || pending.key.empty() || pending.id != id || pending.mesh != (action == "approveMesh")) {
             error = "The request expired or changed. Start pairing again."; return false;
         }
         next.push_back(pending);
@@ -156,10 +159,12 @@ int DeviceTrust::request(JsonVal body, MutJsonVal response, std::string& cookie,
     auto fail = [&](int status, const char* reason) { error = reason; return status; };
     if (!hexValue(key, 128)) return fail(400, "Invalid device key.");
     const auto existing = std::find_if(devices.begin(), devices.end(), [&](const auto& d) { return d.key == key; });
-    if (!meshPeer.empty() && (pair || existing == devices.end() || !existing->mesh))
-        return fail(403, "Pair locally and grant Mesh access on the PC first.");
+    if (!meshPeer.empty() && !pair && (existing == devices.end() || !existing->mesh))
+        return fail(403, "This device needs Mesh approval on the PC.");
     if (pair) {
-        if (!pairing()) return fail(403, "On the PC, open Security and select Add device first.");
+        if (!pairing() || pairingMesh != !meshPeer.empty())
+            return fail(403, meshPeer.empty() ? "On the PC, open Security and select Add device first." :
+                "On the PC, open Cloudflare Mesh and select Pair device first.");
         if (existing != devices.end()) return fail(409, "Already trusted. Reconnect to sign in.");
         if (!pending.key.empty() && pending.key != key) return fail(409, "Another pairing request is pending.");
     } else if (existing == devices.end()) return fail(401, "This device has not been approved.");
@@ -179,12 +184,12 @@ int DeviceTrust::request(JsonVal body, MutJsonVal response, std::string& cookie,
     });
     if (challenge == challenges.end()) return fail(401, "Challenge expired. Please retry.");
     challenges.erase(challenge);
-    const auto message = std::string("LanRemote-v1|") + (pair ? "pair|" : meshPeer.empty() ? "login|" : "mesh|") + nonce + "|" + key;
+    const auto message = std::string("LanRemote-v1|") + (pair ? (meshPeer.empty() ? "pair|" : "mesh-pair|") : meshPeer.empty() ? "login|" : "mesh|") + nonce + "|" + key;
     if (!validProof(key, body.str("signature"), message)) return fail(401, "Invalid device signature.");
     if (pair) {
         auto id = digestHex(key);
         if (id.empty()) return fail(500, "Could not identify this device.");
-        pending = {key, id, safeLabel(body.str("name"))};
+        pending = {key, id, safeLabel(body.str("name")), !meshPeer.empty()};
         response.set("pending", true);
     } else {
         cookie = issue(existing->id, meshPeer);

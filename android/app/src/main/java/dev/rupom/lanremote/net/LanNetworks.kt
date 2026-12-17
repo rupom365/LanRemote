@@ -1,4 +1,4 @@
-package com.lanremote.app.net
+package dev.rupom.lanremote.net
 
 import android.content.Context
 import android.net.ConnectivityManager

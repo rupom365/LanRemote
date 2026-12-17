@@ -1,4 +1,4 @@
-import { deviceLogin } from './trust.js';
+import { deviceLogin, isMeshOrigin } from './trust.js';
 import { api } from './api.js';
 import { getLanguage, t } from './i18n.js';
 
@@ -323,21 +323,26 @@ export function initOverlay({
   };
 
   showAuth = (message = '') => {
-    if (/^100\.(9[6-9]|10[0-9]|11[01])\./.test(location.hostname)) {
-      showConnection('Open the saved PC in LanRemote for Android and choose Via Mesh.', true);
+    const mesh = isMeshOrigin();
+    if (mesh && /LanRemoteAndroid/.test(navigator.userAgent)) {
+      showConnection('Mesh session ended. Return to Computers to reconnect.', true);
       return;
     }
-    showConnection('Sign in to ' + location.hostname, true);
+    document.body.classList.toggle('mesh-login', mesh);
+    $('password').required = !mesh;
+    $('password').disabled = mesh;
+    $('meshHint').hidden = !mesh;
+    showConnection((mesh ? 'Pair with ' : 'Sign in to ') + location.hostname, true);
     api('/api/hello').then(info => {
       $('pairDevice').hidden = !info.deviceTrust || /LanRemoteAndroid/.test(navigator.userAgent);
-      if (!$('authForm').hidden && info.name) $('connectionTitle').textContent = 'Sign in to ' + info.name;
+      if (!$('authForm').hidden && info.name) $('connectionTitle').textContent = (mesh ? 'Pair with ' : 'Sign in to ') + info.name;
     }).catch(() => {});
     $('reconnect').hidden = true;
     $('authForm').hidden = false;
     $('authError').textContent = message;
     $('authError').hidden = !message;
     $('authSubmit').disabled = false;
-    setTimeout(() => $('password').focus(), 0);
+    if (!mesh) setTimeout(() => $('password').focus(), 0);
   };
 
   setTouchCursorShape = (shape) => {
@@ -383,11 +388,11 @@ export function initOverlay({
       pairCode.hidden = false;
       pairButton.textContent = 'Connect after approval';
     } catch (error) {
-      if (error.status !== 401) {
+      if (error.status !== 401 && error.status !== 403) {
         pairCode.hidden = true;
         pairButton.textContent = 'Pair with PC';
       }
-      $('authError').textContent = error.status === 401 ? 'Approve on the PC, then tap Connect. Reload if pairing expired.' :
+      $('authError').textContent = (error.status === 401 || error.status === 403) && !pairCode.hidden ? 'Approve on the PC, then tap Connect. Reload if pairing expired.' :
         (error.message || 'Pairing requires browser storage.');
       $('authError').hidden = false;
     } finally {

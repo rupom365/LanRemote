@@ -26,6 +26,10 @@ function identity(create) {
   });
 }
 
+export function isMeshOrigin() {
+  return /^100\.(9[6-9]|10[0-9]|11[01])\./.test(location.hostname);
+}
+
 export async function deviceLogin(pair = false) {
   if (/LanRemoteAndroid/.test(navigator.userAgent)) return false;
   const secret = await identity(pair);
@@ -34,7 +38,9 @@ export async function deviceLogin(pair = false) {
   const send = data => api('/api/trust', 'POST', { pair, key, ...data });
   const { nonce } = await send({ action: 'challenge' });
   if (!/^[0-9a-f]{32}$/.test(nonce)) throw new Error('Invalid challenge');
-  const signature = sign(secret, 'LanRemote-v1|' + (pair ? 'pair' : 'login') + '|' + nonce + '|' + key);
+  const mesh = isMeshOrigin();
+  const purpose = pair ? (mesh ? 'mesh-pair' : 'pair') : (mesh ? 'mesh' : 'login');
+  const signature = sign(secret, 'LanRemote-v1|' + purpose + '|' + nonce + '|' + key);
   const result = await send({ action: 'prove', signature, nonce, name: 'Browser on ' + navigator.platform });
   return pair && result.pending ? fingerprint(key) : result.ok === true;
 }

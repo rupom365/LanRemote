@@ -1,7 +1,7 @@
-package com.lanremote.app.net
+package dev.rupom.lanremote.net
 
-import com.lanremote.app.data.MacAddress
-import com.lanremote.app.data.optStringOrNull
+import dev.rupom.lanremote.data.MacAddress
+import dev.rupom.lanremote.data.optStringOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope

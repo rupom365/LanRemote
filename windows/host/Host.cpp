@@ -234,6 +234,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         auto publishConfig = [&] {
             if (!next.enabled || next.token != directCfg.token || next.requirePassword != directCfg.requirePassword)
                 next.trust->resetSessions();
+            if (!next.meshEnabled && next.trust->pairingMesh) next.trust->cancel();
             if (!next.meshEnabled)
                 std::erase_if(next.trust->logins, [](const auto& l) { return !l.meshPeer.empty(); });
             directCfg = next;
@@ -523,7 +524,9 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         {
             std::lock_guard configLock(directServerMutex);
             std::lock_guard lock(mutex);
-            if (action == "begin" || action == "approve" || action == "grantMesh") {
+            const bool meshPair = action == "beginMesh" || action == "approveMesh";
+            if (meshPair && !directCfg.meshEnabled) return replyError(res, "Enable Mesh first.", 409);
+            if (meshPair || action == "begin" || action == "approve" || action == "grantMesh") {
                 if (!directCfg.enabled || !directCfg.requirePassword || !directCfg.passwordSet())
                     return replyError(res, "Enable remote access and set a required password first.", 409);
                 if (!sessions.empty()) return replyError(res, "Disconnect all viewers before pairing.", 409);

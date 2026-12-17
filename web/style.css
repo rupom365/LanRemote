@@ -1759,3 +1759,7 @@ body.touch-mode #viewer:has(#toolbar.collapsed) :is(#mouseDock, #dockKeyboard):n
   pointer-events: none;
   transition: opacity .25s ease .3s;
 }
+
+.mesh-login #authForm :is(.passwordRow, #authSubmit), #pairDevice[hidden] { display:none }
+#meshHint { margin:0; font-size:14px; line-height:1.5; color:#b8c9df }
+.mesh-login #pairDevice { background:#176b5d; border-color:#279881; color:white }

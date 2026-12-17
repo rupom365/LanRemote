@@ -41,7 +41,22 @@ bool gOptRemoteUnlock = true;
 bool gOptDesktopShortcut = false;
 bool gWasUserHostRunning = false;
 bool gAutoRelaunched = false;
-std::wstring gInstallDir;
+std::wstring gInstallDir, gInstalledVersion;
+bool isUpdate() { return gMode == Mode::Install && !gInstalledVersion.empty(); }
+bool isRepair() { return isUpdate() && gInstalledVersion == gVersion; }
+
+void detectInstallation() {
+    if (!tv::fs::exists(tv::fs::join(gInstallDir, L"LanRemote.exe"))) return;
+    for (auto root : {HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER}) {
+        wchar_t version[64]{};
+        DWORD size = sizeof(version);
+        if (RegGetValueW(root, L"Software\\LanRemote", L"Version", RRF_RT_REG_SZ, nullptr, version, &size) == ERROR_SUCCESS && *version) {
+            gInstalledVersion = version;
+            gOptRemoteUnlock = isServiceInstalled();
+            return;
+        }
+    }
+}
 std::wstring gErrorMsg;
 std::string gLang;
 HWND gWnd = nullptr, gHot = nullptr;
@@ -116,14 +131,14 @@ void initColors() {
                  L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &sz);
     gDark = !light && !gHighContrast;
     auto pick = [&](int role, COLORREF a, COLORREF b) { return gHighContrast ? GetSysColor(role) : light ? a : b; };
-    cBg = pick(COLOR_WINDOW, RGB(250, 250, 252), RGB(28, 28, 30));
-    cCard = pick(COLOR_WINDOW, RGB(255, 255, 255), RGB(38, 38, 41));
+    cBg = pick(COLOR_WINDOW, RGB(245, 248, 248), RGB(15, 21, 24));
+    cCard = pick(COLOR_WINDOW, RGB(255, 255, 255), RGB(24, 33, 37));
     cInk = pick(COLOR_WINDOWTEXT, RGB(24, 27, 33), RGB(242, 242, 245));
-    cMuted = pick(COLOR_WINDOWTEXT, RGB(112, 118, 129), RGB(154, 154, 162));
-    cLine = pick(COLOR_WINDOWTEXT, RGB(232, 234, 238), RGB(56, 56, 60));
-    cAccent = pick(COLOR_HIGHLIGHT, RGB(52, 124, 243), RGB(66, 138, 255));
+    cMuted = pick(COLOR_WINDOWTEXT, RGB(76, 96, 101), RGB(168, 188, 190));
+    cLine = pick(COLOR_WINDOWTEXT, RGB(212, 224, 224), RGB(48, 64, 69));
+    cAccent = pick(COLOR_HIGHLIGHT, RGB(0, 111, 99), RGB(87, 211, 191));
     cAccentText = RGB(255, 255, 255);
-    cTint = pick(COLOR_WINDOW, RGB(236, 243, 255), RGB(38, 50, 70));
+    cTint = pick(COLOR_WINDOW, RGB(222, 243, 238), RGB(27, 59, 58));
     cBtnHover = pick(COLOR_WINDOW, RGB(245, 246, 249), RGB(50, 50, 55));
     cGood = pick(COLOR_WINDOWTEXT, RGB(52, 199, 89), RGB(68, 214, 106));
     cWarn = pick(COLOR_WINDOWTEXT, RGB(214, 118, 24), RGB(245, 166, 62));
@@ -144,13 +159,13 @@ void initFonts() {
         gDW->CreateTextFormat(fam, nullptr, wt, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, std::round(pxf(pt)), locale, &f);
         return f;
     };
-    gFmtTitle = mk(L"Segoe UI Variable Text", 18.0f, DWRITE_FONT_WEIGHT_BOLD);
-    if (!gFmtTitle) gFmtTitle = mk(L"Segoe UI", 18.0f, DWRITE_FONT_WEIGHT_BOLD);
-    gFmtSub = mk(L"Segoe UI", 12.5f, DWRITE_FONT_WEIGHT_NORMAL);
-    gFmtRegular = mk(L"Segoe UI", 12.5f, DWRITE_FONT_WEIGHT_NORMAL);
+    gFmtTitle = mk(L"Segoe UI Variable Text", 24.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    if (!gFmtTitle) gFmtTitle = mk(L"Segoe UI", 24.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
+    gFmtSub = mk(L"Segoe UI", 14.0f, DWRITE_FONT_WEIGHT_NORMAL);
+    gFmtRegular = mk(L"Segoe UI", 14.0f, DWRITE_FONT_WEIGHT_NORMAL);
     gFmtSemi = mk(L"Segoe UI", 13.0f, DWRITE_FONT_WEIGHT_SEMI_BOLD);
-    gFmtSmall = mk(L"Segoe UI", 11.5f, DWRITE_FONT_WEIGHT_NORMAL);
-    gFmtMono = mk(L"Consolas", 11.0f, DWRITE_FONT_WEIGHT_NORMAL);
+    gFmtSmall = mk(L"Segoe UI", 13.0f, DWRITE_FONT_WEIGHT_NORMAL);
+    gFmtMono = mk(L"Consolas", 13.0f, DWRITE_FONT_WEIGHT_NORMAL);
 }
 
 void fillRoundRect(float x, float y, float w, float h, float r, COLORREF fill, COLORREF edge,
@@ -195,7 +210,7 @@ void drawText(const std::wstring &txt, IDWriteTextFormat *fmt, float x, float y,
 }
 
 void drawBrandIcon(float x, float y, float w, float h) {
-    fillGradientButton(x, y, w, h, pxf(10.0f), RGB(60, 132, 246), RGB(44, 114, 238));
+    fillGradientButton(x, y, w, h, pxf(10.0f), RGB(0, 145, 126), RGB(0, 101, 94));
     float cx = x + w * 0.5f, cy = y + h * 0.5f;
     auto br = makeBrush(cAccentText);
     auto st = roundStroke();
@@ -212,8 +227,8 @@ void drawBrandIcon(float x, float y, float w, float h) {
 void drawCheckbox(float x, float y, float size, bool checked, bool hot) {
     float r = pxf(4.5f);
     if (checked) {
-        fillGradientButton(x, y, size, size, r, hot ? RGB(66, 138, 252) : RGB(58, 130, 246),
-                           hot ? RGB(48, 120, 242) : RGB(45, 117, 240));
+        fillGradientButton(x, y, size, size, r, hot ? RGB(15, 149, 129) : RGB(0, 127, 110),
+                           hot ? RGB(0, 128, 112) : RGB(0, 106, 96));
         auto br = makeBrush(cAccentText);
         auto st = roundStroke();
         float sw = std::max(1.5f, pxf(1.7f));
@@ -260,23 +275,26 @@ void layoutControls() {
     SetWindowTextW(gDesktopBtn, T(i18n::Key::InstDesktopShortcutOpt).c_str());
     SetWindowTextW(gChangeBtn, T(i18n::Key::InstChangeFolder).c_str());
     SetWindowTextW(gPrivacyBtn, T(i18n::Key::InstPrivacyLink).c_str());
-    bool showOpts = (gMode == Mode::Install && gState == State::Ready);
+    bool showOpts = (gMode == Mode::Install && !isUpdate() && gState == State::Ready);
     ShowWindow(gRemoteBtn, showOpts ? SW_SHOWNA : SW_HIDE);
     ShowWindow(gDesktopBtn, showOpts ? SW_SHOWNA : SW_HIDE);
     ShowWindow(gChangeBtn, showOpts ? SW_SHOWNA : SW_HIDE);
     if (showOpts) {
-        MoveWindow(gRemoteBtn, px(48), px(118), cw - px(96), px(28), TRUE);
-        MoveWindow(gDesktopBtn, px(48), px(154), cw - px(96), px(28), TRUE);
-        MoveWindow(gChangeBtn, cw - px(48) - px(68), px(206), px(68), px(22), TRUE);
+        MoveWindow(gRemoteBtn, px(48), px(162), cw - px(96), px(28), TRUE);
+        MoveWindow(gDesktopBtn, px(48), px(206), cw - px(96), px(28), TRUE);
+        MoveWindow(gChangeBtn, cw - px(48) - px(68), px(283), px(68), px(22), TRUE);
     }
     ShowWindow(gPrivacyBtn, gMode == Mode::Install ? SW_SHOWNA : SW_HIDE);
     MoveWindow(gPrivacyBtn, px(28), ch - px(58), px(128), px(28), TRUE);
 
-    int actW = px(144), actH = px(38);
+    int actW = px(166), actH = px(40);
     MoveWindow(gActionBtn, cw - px(28) - actW, ch - px(64), actW, actH, TRUE);
     std::wstring actTxt =
         gState == State::Done    ? (gMode == Mode::Install ? T(i18n::Key::InstOpenBtn) : T(i18n::Key::InstCloseBtn))
         : gState == State::Error ? T(i18n::Key::InstCloseBtn)
+        : gState == State::Working ? L"Please wait..."
+        : isRepair() ? L"Repair"
+        : isUpdate() ? L"Update LanRemote"
         : gMode == Mode::Install ? T(i18n::Key::InstInstallBtn)
                                  : T(i18n::Key::InstUninstallBtn);
     SetWindowTextW(gActionBtn, actTxt.c_str());
@@ -351,6 +369,7 @@ bool isUserHostRunning() {
 void startWork() {
     if (gState == State::Working) return;
     gState = State::Working;
+    SetTimer(gWnd, 1, 32, nullptr);
     gErrorMsg.clear();
     gWasUserHostRunning = (gMode == Mode::Install) && isUserHostRunning();
     gAutoRelaunched = false;
@@ -422,45 +441,52 @@ void paintWindow() {
         auto borderBr = makeBrush(cLine, gHighContrast ? 1.0f : gDark ? 0.85f : 1.0f);
         gRT->DrawRectangle(D2D1::RectF(0.5f, 0.5f, float(cw) - 0.5f, float(ch) - 0.5f), borderBr.Get(), 1.0f);
 
-        // Header: 44x44 brand icon + Title + version + subtitle
-        drawBrandIcon(pxf(28.0f), pxf(28.0f), pxf(44.0f), pxf(44.0f));
-        std::wstring heading = gMode == Mode::Install ? L"LanRemote" : T(i18n::Key::InstUninstallTitle);
-        drawText(heading, gFmtTitle.Get(), pxf(86.0f), pxf(27.0f), float(cw) - pxf(144.0f), pxf(24.0f), cInk);
-        std::wstring sub = gMode == Mode::Install
-            ? (T(i18n::Key::InstSubtitle) + L"  ·  v" + gVersion)
-            : T(i18n::Key::InstUninstallBody);
-        drawText(sub, gFmtSub.Get(), pxf(86.0f), pxf(53.0f), float(cw) - pxf(116.0f), pxf(20.0f), cMuted);
-
-        // Middle card
-        float cardY = pxf(100.0f), cardH = pxf(144.0f);
-        fillRoundRect(pxf(28.0f), cardY, float(cw) - pxf(56.0f), cardH, pxf(14.0f), cCard, cLine,
-                      gDark ? 0.75f : 1.0f);
-
+        const auto width = float(cw);
+        const auto pad = pxf(28);
+        const auto inner = width - 2 * pad;
+        auto textLine = [&](const std::wstring& value, IDWriteTextFormat* font, float x, float y, float w, float h, COLORREF color) {
+            drawText(value, font, pxf(x), pxf(y), pxf(w), pxf(h), color);
+        };
+        drawBrandIcon(pad, pxf(18), pxf(30), pxf(30));
+        textLine(L"LanRemote", gFmtSemi.Get(), 68, 20, 110, 26, cInk);
+        const auto arch = sizeof(void*) == 8 ? L"Windows x64" : L"Windows x86";
+        textLine(std::wstring(arch) + L"   /   " + gVersion, gFmtSmall.Get(), 162, 20, 245, 26, cMuted);
+        const auto title = gMode == Mode::Uninstall ? T(i18n::Key::InstUninstallTitle) :
+            isRepair() ? L"Repair LanRemote" : isUpdate() ? L"Update LanRemote" : L"Install LanRemote";
+        textLine(title, gFmtTitle.Get(), 28, 66, 496, 36, cInk);
+        const auto subtitle = gMode == Mode::Uninstall ? T(i18n::Key::InstUninstallBody) :
+            isUpdate() ? L"Your settings, trusted devices and service preferences will be kept." : T(i18n::Key::InstSubtitle);
+        textLine(subtitle, gFmtSub.Get(), 28, 105, 496, 23, cMuted);
+        fillRoundRect(pad, pxf(146), inner, pxf(171), pxf(12), cCard, cLine);
         if (gState == State::Ready) {
-            if (gMode == Mode::Install) {
-                auto divBr = makeBrush(cLine, gDark ? 0.55f : 0.8f);
-                gRT->DrawLine(D2D1::Point2F(pxf(48.0f), pxf(195.0f)),
-                              D2D1::Point2F(float(cw) - pxf(48.0f), pxf(195.0f)), divBr.Get(), 1.0f);
-                drawText(gInstallDir, gFmtMono.Get(), pxf(48.0f), pxf(207.0f), float(cw) - pxf(174.0f), pxf(20.0f),
-                         cMuted);
-            } else {
-                drawText(gInstallDir, gFmtMono.Get(), pxf(48.0f), pxf(160.0f), float(cw) - pxf(96.0f), pxf(22.0f),
-                         cMuted);
+            auto div = makeBrush(cLine);
+            gRT->DrawLine(D2D1::Point2F(pxf(48), pxf(248)), D2D1::Point2F(width - pxf(48), pxf(248)), div.Get(), 1);
+            if (isUpdate()) {
+                textLine(L"Installed", gFmtSmall.Get(), 48, 164, 172, 20, cMuted);
+                textLine(gInstalledVersion, gFmtTitle.Get(), 48, 186, 172, 35, cInk);
+                textLine(L"\u2192", gFmtTitle.Get(), 240, 186, 42, 35, cMuted);
+                textLine(isRepair() ? L"Reinstall" : L"New version", gFmtSmall.Get(), 310, 164, 174, 20, cMuted);
+                textLine(gVersion, gFmtTitle.Get(), 310, 186, 174, 35, cAccent);
+            } else if (gMode == Mode::Uninstall) {
+                textLine(L"Remove this installation?", gFmtSemi.Get(), 48, 166, 456, 26, cInk);
+                textLine(L"Any connected viewers will be disconnected.", gFmtSub.Get(), 48, 202, 456, 23, cMuted);
             }
+            textLine(L"Installation folder", gFmtSemi.Get(), 48, 258, 350, 22, cInk);
+            textLine(gInstallDir, gFmtMono.Get(), 48, 283, isUpdate() ? 456 : 368, 22, cMuted);
         } else if (gState == State::Working) {
-            std::wstring msg = gMode == Mode::Install ? T(i18n::Key::InstInstalling) : T(i18n::Key::InstUninstalling);
-            drawText(msg, gFmtSemi.Get(), pxf(48.0f), pxf(148.0f), float(cw) - pxf(96.0f), pxf(24.0f), cInk,
+            std::wstring msg = isUpdate() ? (isRepair() ? L"Repairing LanRemote..." : L"Updating LanRemote...") : gMode == Mode::Install ? T(i18n::Key::InstInstalling) : T(i18n::Key::InstUninstalling);
+            drawText(msg, gFmtSemi.Get(), pxf(48.0f), pxf(190.0f), float(cw) - pxf(96.0f), pxf(24.0f), cInk,
                      DWRITE_TEXT_ALIGNMENT_CENTER);
-            // Clean animated-feel progress track
+            // Indeterminate progress while the elevated worker is running.
             float barW = float(cw) - pxf(144.0f), barH = pxf(5.0f);
-            fillRoundRect(pxf(72.0f), pxf(184.0f), barW, barH, barH * 0.5f, cLine, cLine, 0.0f, 0.0f);
-            fillRoundRect(pxf(72.0f), pxf(184.0f), barW * 0.65f, barH, barH * 0.5f, cAccent, cAccent, 0.0f, 0.0f);
+            fillRoundRect(pxf(72.0f), pxf(244.0f), barW, barH, barH * 0.5f, cLine, cLine, 0.0f, 0.0f);
+            fillRoundRect(pxf(72.0f) + barW * 0.7f * (0.5f + 0.5f * std::sin(float(GetTickCount64() % 1800) * 0.0034906585f)), pxf(244.0f), barW * 0.3f, barH, barH * 0.5f, cAccent, cAccent, 0.0f, 0.0f);
         } else if (gState == State::Done) {
-            std::wstring msg = gMode == Mode::Install ? T(i18n::Key::InstDoneTitle) : T(i18n::Key::InstUninstallDone);
-            drawText(msg, gFmtSemi.Get(), pxf(48.0f), pxf(158.0f), float(cw) - pxf(96.0f), pxf(26.0f), cGood,
+            std::wstring msg = isUpdate() ? (isRepair() ? L"Repair complete" : L"Update complete") : gMode == Mode::Install ? T(i18n::Key::InstDoneTitle) : T(i18n::Key::InstUninstallDone);
+            drawText(msg, gFmtSemi.Get(), pxf(48.0f), pxf(216.0f), float(cw) - pxf(96.0f), pxf(26.0f), cGood,
                      DWRITE_TEXT_ALIGNMENT_CENTER);
         } else if (gState == State::Error) {
-            drawText(gErrorMsg, gFmtRegular.Get(), pxf(48.0f), pxf(158.0f), float(cw) - pxf(96.0f), pxf(26.0f), cWarn,
+            drawText(gErrorMsg, gFmtRegular.Get(), pxf(48.0f), pxf(216.0f), float(cw) - pxf(96.0f), pxf(26.0f), cWarn,
                      DWRITE_TEXT_ALIGNMENT_CENTER);
         }
 
@@ -540,8 +566,8 @@ void drawButtonItem(const DRAWITEMSTRUCT &d) {
     } else if (d.CtlID == IdAction) {
         gRT->Clear(d2dColor(cBg));
         if (enabled) {
-            COLORREF topC = pressed ? RGB(40, 106, 224) : hot ? RGB(66, 138, 252) : RGB(58, 130, 246);
-            COLORREF botC = pressed ? RGB(32, 96, 212) : hot ? RGB(48, 120, 242) : RGB(45, 117, 240);
+            COLORREF topC = pressed ? RGB(0, 89, 77) : hot ? RGB(15, 149, 129) : RGB(0, 127, 110);
+            COLORREF botC = pressed ? RGB(0, 89, 77) : hot ? RGB(0, 128, 112) : RGB(0, 106, 96);
             fillGradientButton(0.0f, 0.0f, float(bw), float(bh), pxf(9.0f), topC, botC);
         } else {
             fillRoundRect(0.0f, 0.0f, float(bw), float(bh), pxf(9.0f), cCard, cLine, 1.0f, 1.0f);
@@ -599,7 +625,14 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         layoutControls();
         return 0;
     }
+    case WM_TIMER:
+        if (gState == State::Working) InvalidateRect(w, nullptr, FALSE);
+        return 0;
+    case WM_CLOSE:
+        if (gState == State::Working) return 0;
+        break;
     case kInstallDoneMsg: {
+        KillTimer(w, 1);
         bool ok = a != 0;
         std::unique_ptr<std::wstring> err(reinterpret_cast<std::wstring *>(b));
         if (ok) {
@@ -664,12 +697,10 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         }
         if (id == IdPrivacy) {
             MessageBoxW(w,
-                        L"LanRemote works entirely on your local network.\n\n"
-                        L"\u2022 No account, no sign-up and no cloud servers\n"
-                        L"\u2022 No telemetry, analytics or automatic update checks\n"
-                        L"\u2022 Your screen is streamed directly between your devices\n\n"
-                        L"The only time LanRemote uses the internet is if you choose to install the optional "
-                        L"virtual display driver, which is downloaded from its GitHub release page.",
+                        L"LanRemote works on your local network without an account. Use a trusted network because sign-in uses HTTP.\n\n"
+                        L"Optional Mesh access routes remote connections through your Cloudflare One clients. "
+                        L"Installing the optional virtual display driver downloads files from GitHub.\n\n"
+                        L"LanRemote collects no analytics and does not check for updates automatically.",
                         L"LanRemote privacy", MB_OK | MB_ICONINFORMATION);
             return 0;
         }
@@ -704,6 +735,7 @@ int installer::runInstaller(HINSTANCE instance, int show) {
     gLang = i18n::detectSystemLanguage();
     gVersion = i18n::toWide(tv::appinfo::currentVersion());
     gInstallDir = defaultInstallDir();
+    detectInstallation();
 
     int argc = 0;
     bool silent = false;
@@ -817,7 +849,7 @@ int installer::runInstaller(HINSTANCE instance, int show) {
                  nullptr, &sc, &sz);
     gTextScale = std::clamp<int>(sc, 100, 225);
 
-    int w = px(480), h = px(330);
+    int w = px(552), h = px(402);
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     int x = work.left + (work.right - work.left - w) / 2;
