@@ -1,4 +1,4 @@
-const {app,BrowserWindow,ipcMain,desktopCapturer,screen,session,systemPreferences,Menu,Tray,nativeImage} = require('electron')
+const {app,BrowserWindow,ipcMain,desktopCapturer,screen,session,systemPreferences,powerMonitor,Menu,Tray,nativeImage} = require('electron')
 const {spawn} = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -24,13 +24,15 @@ function persist(){
   update()
 }
 function stop(){
+  selected=null
   const current=service
   sharing=null
   service=null
   current?.stop()
-  for(const job of jobs.values()) job.reject()
+  for(const job of jobs.values()){clearTimeout(job.timer);job.reject()}
   jobs.clear()
-  input?.stdin.end()
+  if(wayland) input?.kill()
+  else input?.stdin.end()
   input=null
   monitor?.kill()
   monitor=null
@@ -60,25 +62,44 @@ function connect(address) {
   viewer.setMenuBarVisibility(false)
   viewer.loadURL(url.href).catch(()=>{viewer.close();channel('error','Could not reach that computer.')})
 }
-function startInput(){
-  const display=screen.getAllDisplays().find(d=>String(d.id)===sharingScreen)
-  if(!display)throw Error('Select a display again.')
-  const geometry=screen.dipToScreenRect && !mac ? screen.dipToScreenRect(null, display.bounds) : display.bounds
+async function startInput(width,height){
   if(mac && !systemPreferences.isTrustedAccessibilityClient(true)) throw Error('Allow Accessibility in System Settings and retry.')
-  if(wayland) throw Error('Wayland sharing currently supports viewing only.')
-  const child=mac ? spawn(path.join(root,'helpers/mac-input'),[sharingScreen]) :
-    spawn('/usr/bin/python3',['-I',path.join(root,'helpers/x11.py'),...[geometry.width,geometry.height,geometry.x,geometry.y].map(String)])
+  const display=screen.getAllDisplays().find(d=>String(d.id)===sharingScreen)
+  if(!wayland && !display)throw Error('Select a display again.')
+  const python=(name,args)=>spawn('/usr/bin/python3',['-I',path.join(root,'helpers',name),...args.map(String)])
+  let child
+  if(mac)child=spawn(path.join(root,'helpers/mac-input'),[sharingScreen])
+  else if(wayland)child=python('portal.py',[width,height])
+  else{
+    const {bounds,scaleFactor}=display
+    child=python('x11.py',[width,height,Math.round(bounds.x*scaleFactor),Math.round(bounds.y*scaleFactor)])
+  }
   input=child
+  const message='Input unavailable. Check permissions or use view only.'
   child.stdin.on('error',()=>{})
-  const failed=()=>{if(input===child){stop();channel('error','Input unavailable. Check permissions or use view only.')}}
+  const failed=()=>{if(input===child){stop();channel('error',message)}}
   child.once('error',failed)
   child.once('exit',failed)
+  if(wayland){
+    await new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>reject(Error(message)),90000)
+      const abort=()=>{clearTimeout(timeout);reject(Error(message))}
+      child.once('exit',abort)
+      child.once('error',abort)
+      child.stdout.once('data',data=>{
+        clearTimeout(timeout)
+        if(data.toString().trim()==='ready') resolve()
+        else abort()
+      })
+    })
+    if(input!==child)throw Error(message)
+  }
 }
 async function start(data){
   const {ip,password,control,audio,width,height}=data
   if (service || !addresses().some(a=>a.ip===ip)) throw Error('Refresh the network list and choose an address.')
   if(network(ip)==='lan' && password.length<12) throw Error('Use at least 12 characters for LAN access.')
-  if(control) startInput()
+  if(control) await startInput(width,height)
   const display={id:'screen',name:'Shared screen',primary:true,width,height,pixelWidth:width,pixelHeight:height}
   const instance=host({ip,password,display,devices,web,input:control,audio,platform:mac?'macos':'linux',
     offer:negotiate,disconnect:id=>{channel('disconnect',id);input?.stdin.write('{"reset":true}\n')},update})
@@ -138,6 +159,8 @@ app.whenReady().then(()=>{
   win.webContents.on('will-navigate',e=>e.preventDefault())
   win.webContents.on('render-process-gone',stop)
   win.webContents.on('did-start-navigation',()=>{if(service)stop()})
+  powerMonitor.on('lock-screen',stop)
+  powerMonitor.on('suspend',stop)
   win.on('closed',()=>{stop();app.quit()})
   win.setMenuBarVisibility(false)
   session.defaultSession.setDisplayMediaRequestHandler(async(req,callback)=>{

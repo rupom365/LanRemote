@@ -7,7 +7,6 @@ async function refresh(){
   $('about').textContent='LanRemote   ·   '+config.version+'   ·   '+(config.mac?'macOS':'Linux')+' '+config.arch
   $('ip').replaceChildren(...config.addresses.map(a=>new Option(a.ip+' · '+a.name,a.ip)))
   $('screen').replaceChildren(...(config.wayland?[new Option('System picker','picker')]:config.screens.map(s=>new Option(s.label,s.id))))
-  $('control').disabled=config.wayland
   $('wayland').hidden=!config.wayland
   $('ip').onchange()
 }
@@ -95,6 +94,7 @@ $('start').onclick=async()=>{
   const password=$('password').value, audio=$('sound').checked
   if(!$('pw').hidden && password.length<12)return error('Use at least 12 characters.')
   error('')
+  $('config').inert=true
   $('start').disabled=true
   try{
     await call('select',$('screen').value)
@@ -113,7 +113,7 @@ $('start').onclick=async()=>{
     await call('start',{ip:$('ip').value,password,width,height,audio,control:$('control').checked})
     $('password').value=''
   }catch(e){release();await call('stop');error(e)}
-  finally{$('start').disabled=false}
+  finally{$('config').inert=false;$('start').disabled=false}
 }
 function input(data){
   if(typeof data==='string'){

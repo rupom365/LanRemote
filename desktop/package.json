@@ -31,7 +31,8 @@
       },
       {
         "from": "helpers",
-        "to": "helpers"
+        "to": "helpers",
+        "filter": ["*.py", "mac-input"]
       }
     ],
     "artifactName": "LanRemote-${version}-${os}-${arch}.${ext}",

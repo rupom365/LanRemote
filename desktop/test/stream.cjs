@@ -17,6 +17,7 @@ app.whenReady().then(async()=>{
   const run=code=>panel.webContents.executeJavaScript(code,true)
   await until(()=>run('!!document.querySelector("#ip option")'),'No private adapter')
   const password=randomBytes(24).toString('hex')
+  await run('document.querySelector("#control").checked=true;document.querySelector("#sound").checked=true')
   await run('document.querySelector("#password").value="'+password+'";document.querySelector("#start").click()')
   await until(async()=>{
     const error=await run('document.querySelector("#error").textContent')
@@ -29,7 +30,8 @@ app.whenReady().then(async()=>{
   await until(()=>client('document.querySelector("#authForm")?.hidden===false'),'No sign-in form')
   await client('document.querySelector("#password").value="'+password+'";document.querySelector("#authSubmit").click()')
   await until(()=>client('document.querySelector("video")?.videoWidth>0'),'No decoded video')
-  console.log('X11 capture, password login, WebRTC and video decoding passed')
+  await until(()=>client('document.querySelector("audio")?.srcObject?.getAudioTracks()[0]?.muted===false'),'Missing audio stream')
+  console.log('X11 capture, password login, WebRTC, audio transport and video decoding passed')
   await run('desktop.command("stop")')
   app.exit(0)
 }).catch(e=>{console.error(e.message);app.exit(1)})

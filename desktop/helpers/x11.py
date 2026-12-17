@@ -9,13 +9,10 @@ x.XOpenDisplay.restype = c.c_void_p
 display = c.c_void_p(x.XOpenDisplay(None))
 if not display:
     sys.exit('No X display')
-keys = dict(Enter='Return', Backspace='BackSpace', Space='space', Escape='Escape',
-            ShiftLeft='Shift_L', ShiftRight='Shift_R', ControlLeft='Control_L',
-            ControlRight='Control_R', AltLeft='Alt_L', AltRight='Alt_R',
-            MetaLeft='Super_L', MetaRight='Super_R', PageUp='Prior', PageDown='Next',
-            Minus='minus', Equal='equal', BracketLeft='bracketleft', BracketRight='bracketright',
-            Semicolon='semicolon', Quote='apostrophe', Backquote='grave', Comma='comma',
-            Period='period', Slash='slash', Backslash='backslash')
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from keymap import keysym_name
+
 held = set()
 width, height, left, top = map(int, sys.argv[1:])
 scroll = [0., 0.]
@@ -31,7 +28,7 @@ def emit(button, code, down):
         held.discard((button, code))
 
 def key(name):
-    name = keys.get(name, name.removeprefix('Key').removeprefix('Digit').removeprefix('Arrow'))
+    name = keysym_name(name)
     return x.XKeysymToKeycode(display, x.XStringToKeysym(name.encode())) & 255
 
 def reset():
