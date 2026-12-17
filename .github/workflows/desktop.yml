@@ -47,3 +47,20 @@ jobs:
           pactl load-module module-null-sink sink_name=preview
           pactl set-default-sink preview
           timeout 110 dbus-run-session -- xvfb-run -a build/venv/bin/python -u test/linux.py
+      - name: Package native Mac app
+        if: runner.os == 'macOS'
+        run: bash mac.sh ${{ matrix.arch }}
+      - name: Enforce package size
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          for file in Path("dist").iterdir():
+              print(file.name,file.stat().st_size)
+              assert 0 < file.stat().st_size < 10_000_000
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LanRemote-${{ runner.os }}-${{ matrix.arch }}
+          compression-level: 0
+          if-no-files-found: error
+          path: desktop/dist/*
