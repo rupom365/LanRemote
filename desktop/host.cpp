@@ -50,7 +50,7 @@ static std::map<string,string> adapters(){
 const char *lr_addresses(){
     static thread_local string out;
     auto d=MutJsonDoc::array();
-    for(auto &[ip,name]:adapters())d.root().pushObj().set("ip",ip).set("name",name).set("mesh",lr_network(ip)==2);
+    for(auto &[ip,name]:adapters())d.root().pushObj().set("ip",ip).set("name",name).set("mesh",lr_network(ip.c_str())==2);
     out=d.dump();return out.c_str();
 }
 
