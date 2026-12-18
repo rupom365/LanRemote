@@ -85,7 +85,7 @@ bool openGetRequest(const std::wstring& url,
         error = "Request init failed";
         return false;
     }
-    DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    DWORD redirects = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(reqOut.get(), WINHTTP_OPTION_REDIRECT_POLICY, &redirects, sizeof(redirects));
 
     if (!WinHttpSendRequest(reqOut.get(),

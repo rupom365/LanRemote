@@ -22,6 +22,7 @@ import dev.rupom.lanremote.net.*
 import kotlinx.coroutines.*
 
 class MainActivity : AppCompatActivity() {
+    private val updates by lazy { Updates(this) }
     private val store by lazy { ComputerStore.get(this) }
     private val secrets by lazy { SecretStore.get(this) }
     private val settings by lazy { AppSettings.get(this) }
@@ -89,6 +90,7 @@ class MainActivity : AppCompatActivity() {
         settings.applyTheme()
         super.onCreate(state)
         LanNetworks.start(applicationContext)
+        updates.schedule()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val root = ScrollView(this)
         val light = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
@@ -546,7 +548,11 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("Forget") { _, _ -> store.computers.value.forEach(::forget) }.show()
             }
         })
-        form.addView(label("LanRemote " + BuildConfig.VERSION_NAME + " · Based on TailRemote by Lewis Orton · AGPL-3.0", 12))
+        form.addView(MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            text = "About LanRemote  ·  " + BuildConfig.VERSION_NAME
+            isAllCaps = false
+            setOnClickListener { updates.about() }
+        }, -1, -2)
         sheet.setContentView(androidx.core.widget.NestedScrollView(this).apply { addView(form) })
         sheet.behavior.maxWidth = dp(560)
         sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED

@@ -175,6 +175,8 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           repo="repos/$GITHUB_REPOSITORY"
           notes=$(cat <<EOF
+          Install this release manually to enable daily update prompts and **About → Check for updates**. Ignore pauses reminders for that version for seven days.
+
           ## Choose your download
 
           - **Windows** — use the x64 installer on 64-bit Windows or x86 on 32-bit Windows. ZIPs are portable. Keep the installed architecture when upgrading.

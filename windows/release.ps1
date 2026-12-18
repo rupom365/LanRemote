@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('x64','x86')][string]$Architecture='x64',
-    [string]$Version='3.0.0',
+    [string]$Version='3.1.0',
     [string]$Cache=(Join-Path $env:LOCALAPPDATA 'LanRemoteBuild'),
     [string]$OutputDir=(Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'),
     [string]$SignThumbprint=$env:SIGN_THUMBPRINT,

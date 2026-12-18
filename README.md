@@ -6,11 +6,17 @@ Control a Windows PC from a browser or Android device on a trusted local network
 
 [Windows installers and ZIPs, Android APKs, macOS disk images, Linux packages and checksums](https://github.com/rupom365/LanRemote/releases/latest)
 
-For Windows 3.0.0 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The binaries are unsigned. Run setup over the same architecture to preserve settings. For Android 3.0.0 choose the signed universal APK or your CPU ABI. Android 1.5.0 can update in place. Earlier package names require a separate install and fresh pairing. The local dist folder is generated during packaging and is excluded from Git.
+For Windows 3.1.0 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The binaries are unsigned. Run setup over the same architecture to preserve settings. For Android 3.1.0 choose the signed universal APK or your CPU ABI. Android 1.5.0 can update in place. Earlier package names require a separate install and fresh pairing. The local dist folder is generated during packaging and is excluded from Git.
+
+## Updates
+
+Install 3.1.0 manually once if you have an earlier version. While the desktop panel or Android Computers screen is open, LanRemote checks the public GitHub stable release daily when idle. Ignore pauses reminders for that release for seven days. A newer release has its own reminder. Choose About → Check for updates at any time, including during the pause. Android puts About in Computers settings.
+
+Downloads start only after confirmation. The app checks the package against the GitHub SHA-256 digest. Finish installation with your operating system. Windows portable users extract the ZIP to a separate folder. Stop sharing before replacing files. Local connections remain available without internet access.
 
 ## macOS and Linux
 
-[Installation, desktop permissions and pairing](docs/DESKTOP.md) · [Native downloads](https://github.com/rupom365/LanRemote/releases/tag/v3.0.0)
+[Installation, desktop permissions and pairing](docs/DESKTOP.md) · [Native downloads](https://github.com/rupom365/LanRemote/releases/tag/v3.1.0)
 
 Native AppKit and GTK hosts share one display with one viewer at a time. The viewer opens in the system browser. Linux packages use system multimedia libraries. Pair again when upgrading from the Electron preview.
 

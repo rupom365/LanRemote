@@ -26,6 +26,7 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
     let input = NSButton(checkboxWithTitle:"Allow mouse and keyboard",target:nil,action:nil)
     let sound = NSButton(checkboxWithTitle:"Share computer audio",target:nil,action:nil)
     let notice = text(""), url = text("",19,bold:true), status = text("")
+    let updates = Updates()
     let tray = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     let tabs = NSSegmentedControl(labels:["Share this Mac","Connect to a computer"],
                                   trackingMode:.selectOne,target:nil,action:nil)
@@ -106,10 +107,10 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         #else
         let arch = "Intel x64"
         #endif
-        box.addArrangedSubview(text("LanRemote   ·   "+String(cString:lr_version())+"   ·   macOS "+arch,12))
+        box.addArrangedSubview(button("About LanRemote   ·   "+String(cString:lr_version())+"   ·   macOS "+arch,#selector(about)))
         tray.button?.image = NSImage(systemSymbolName:"display.2",accessibilityDescription:"LanRemote")
         let menu = NSMenu()
-        for (label,action) in [("Open LanRemote",#selector(show)),("Stop sharing",#selector(stop)),("Quit",#selector(quit))] {
+        for (label,action) in [("About LanRemote",#selector(about)),("Open LanRemote",#selector(show)),("Stop sharing",#selector(stop)),("Quit",#selector(quit))] {
             let item = menu.addItem(withTitle:label,action:action,keyEquivalent:"")
             item.target = self
         }
@@ -129,8 +130,12 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         Timer.scheduledTimer(timeInterval:0.5,target:self,selector:#selector(poll),userInfo:nil,repeats:true)
         Timer.scheduledTimer(timeInterval:0.01,target:self,selector:#selector(events),userInfo:nil,repeats:true)
         tab();refresh();poll();show()
+        Timer.scheduledTimer(timeInterval:5,target:self,selector:#selector(checkUpdates),userInfo:nil,repeats:false)
+        Timer.scheduledTimer(timeInterval:3600,target:self,selector:#selector(checkUpdates),userInfo:nil,repeats:true)
         if CommandLine.arguments.contains("--smoke-test") { NSApp.terminate(nil) }
     }
+    @objc func about(){show();updates.about(self)}
+    @objc func checkUpdates(){updates.check(self)}
     @objc func show(){ window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps:true) }
     @objc func quit(){ NSApp.terminate(nil) }
     func windowWillClose(_ notification: Notification){stop()}

@@ -5,7 +5,7 @@ base="LanRemote-$version-linux"
 dir=$PWD/build/AppDir
 app=$dir/usr/lib/lanremote
 mkdir -p "$app/helpers" "$dir/usr/bin" "$dir/usr/share/applications" "$dir/usr/share/icons/hicolor/256x256/apps" dist
-cp lanremote.py capture.py build/liblanremote.so "$app"
+cp lanremote.py capture.py updates.py build/liblanremote.so "$app"
 strip --strip-unneeded "$app/liblanremote.so"
 cp helpers/*.py "$app/helpers"
 cp -R ../web "$app/web"

@@ -17,6 +17,7 @@
 #include "MiniQr.h"
 #include "VirtualDisplay.h"
 #include "WinFs.h"
+#include "Updates.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -75,7 +76,7 @@ Model m;
 Page page = Page::Dashboard;
 Modal modal = Modal::None;
 std::wstring confirmTitle, confirmText, confirmButton, modalError, toastText, vddStage;
-Action confirmAction;
+Action confirmAction, ignoreUpdate;
 bool confirmDanger = false, modalBusy = false, showPassword = false, toastError = false;
 bool pollInFlight = false, elevatedBusy = false, vddBusy = false, starting = false;
 int pollFailures = 0;
@@ -466,7 +467,7 @@ std::wstring editText(HWND h) {
 }
 void closeModal() {
     modal = Modal::None;
-    modalError.clear(); modalBusy = false; showPassword = false; confirmAction = {};
+    modalError.clear(); modalBusy = false; showPassword = false; confirmAction = {}; ignoreUpdate = {};
     for (HWND* h : {&edit1, &edit2}) if (*h) {
         SetWindowTextW(*h, L"");
         DestroyWindow(*h);
@@ -547,7 +548,7 @@ void submitModal() {
         postDirect(d, {}, done(L"Port changed"));
     }
 }
-void cancelModal() { if (!modalBusy) closeModal(); }
+void cancelModal() { if (!modalBusy) { auto ignore = ignoreUpdate; closeModal(); if (ignore) ignore(); } }
 
 void placeEdit(HWND h, D2D1_RECT_F r) {
     const float s = GetDpiForWindow(wnd) / 96.0f;
@@ -609,9 +610,9 @@ void drawModal() {
         cy += 30;
     } else if (modal == Modal::Port) { field(L"Port (1024 \u2013 65535)", edit1, x + pad, cy, inner); cy += 78; }
     if (errH > 0) { para(modalError, x + pad, cy - 4, inner, th.bad, sub); cy += errH; }
-    const float okW = buttonWidth(ok), cancelW = buttonWidth(L"Cancel");
+    const float okW = buttonWidth(ok), cancelW = buttonWidth(ignoreUpdate ? L"Ignore" : L"Cancel");
     button(x + w - pad - okW, cy, ok, L"m.ok", modal == Modal::Confirm && confirmDanger ? Btn::Danger : Btn::Primary, submitModal, !modalBusy);
-    button(x + w - pad - okW - 10 - cancelW, cy, L"Cancel", L"m.cancel", Btn::Normal, cancelModal, !modalBusy);
+    button(x + w - pad - okW - 10 - cancelW, cy, ignoreUpdate ? L"Ignore" : L"Cancel", L"m.cancel", Btn::Normal, cancelModal, !modalBusy);
 }
 
 // ---------------------------------------------------------------- page building blocks
@@ -1092,6 +1093,58 @@ void pageGeneral() {
     })});
 }
 
+bool updating = false;
+void fetchUpdate(updates::Release release) {
+    updating = true;
+    toast(L"Downloading and checking the update…");
+    background([release] {
+        auto file = updates::download(release);
+        post([file, release] {
+            updating = false;
+            if (file.empty()) { toast(L"Could not download or verify the update.", true); return; }
+            if (!release.setup || !m.devices.empty() || modal != Modal::None) {
+                ShellExecuteW(wnd, L"open", fs::parentPath(file).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                toast(L"Update saved in Downloads. Disconnect viewers before updating.");
+                return;
+            }
+            confirm(L"Open Windows setup?", L"The SHA-256 checksum matches GitHub. Setup is unsigned. Close remote sessions before installing.", L"Open setup", false, [file, release] {
+                if (!m.devices.empty()) { toast(L"Disconnect viewers first.", true); return; }
+                background([file, release] {
+                    bool verified = appinfo::computeFileSha256(file)==release.hash;
+                    post([file, verified] {
+                        if (!verified || !m.devices.empty() ||
+                            reinterpret_cast<INT_PTR>(ShellExecuteW(wnd,L"open",file.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+                            toast(L"Setup could not start. Check Downloads and active viewers.",true);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void checkUpdate(bool manual) {
+    if (updating || (!manual && (modal != Modal::None || !m.devices.empty() || !updates::due()))) return;
+    updating = true;
+    if (manual) toast(L"Checking GitHub for updates…");
+    background([manual] {
+        auto r=updates::latest();
+        post([manual,r] {
+            updating=false;
+            if (!r.valid) { if (manual) toast(L"Could not check GitHub. Try again later.",true); return; }
+            if (modal != Modal::None || (!manual && !m.devices.empty())) return;
+            auto now=std::time(nullptr);
+            updates::save(L"Checked",now);
+            if (!r.newer) { if (manual) toast(L"LanRemote is up to date."); return; }
+            auto ignored=updates::read(r.version.c_str());
+            if (!manual && ignored>now && ignored<=now+7*updates::day) return;
+            confirm(L"LanRemote "+r.version+L" is available",
+                std::wstring(r.setup?L"Download Windows setup":L"Download the portable ZIP")+
+                L" from GitHub? Ignore pauses reminders for this version for 7 days.",L"Download",false,[r]{fetchUpdate(r);});
+            ignoreUpdate=[r]{updates::save(r.version.c_str(),std::time(nullptr)+7*updates::day);};
+        });
+    });
+}
+
 void pageAbout() {
     heading(L"About", L"App details and connection information.");
     const auto version = i18n::toWide(appinfo::currentVersion());
@@ -1102,7 +1155,11 @@ void pageAbout() {
     p.sub = L"Local access works without a VPN. Mesh uses Cloudflare One. Sign-in uses HTTP, so use trusted networks.";
     rows({buttonRow(L"a.version", 0xE946, L"LanRemote", details, L"Copy details", Btn::Normal,
                     [details] { copyText(L"LanRemote  " + details, L"App details copied"); }),
-          p, buttonRow(L"a.src", 0xE8A5, L"Open-source licence", L"AGPL-3.0. Based on TailRemote by LewisOrton and contributors.", L"Original project", Btn::Normal,
+          buttonRow(L"a.update", 0xE72C, L"Software updates", L"Checks GitHub daily. Manual checks include ignored versions.",
+                    updating ? L"Checking…" : L"Check for updates", Btn::Primary, [] { checkUpdate(true); }, !updating),
+          buttonRow(L"a.repo", 0xE774, L"Project repository", L"github.com/rupom365/LanRemote", L"Open GitHub", Btn::Normal,
+                    [] { ShellExecuteW(wnd,L"open",updates::repo,nullptr,nullptr,SW_SHOWNORMAL); }),
+          p, buttonRow(L"a.src", 0xE8A5, L"Open-source licence", L"AGPL-3.0. Based on TailRemote by Lewis Orton and contributors.", L"Original project", Btn::Normal,
                           [] { ShellExecuteW(nullptr, L"open", L"https://github.com/LewisOrton/tailremote", nullptr, nullptr, SW_SHOWNORMAL); })});
 }
 
@@ -1166,7 +1223,7 @@ void drawFrame() {
     cx = std::floor(kSidebarW + (area - cw) / 2);
     cy = 28 - scrollY;
     if (!m.loaded) { /* first poll still running */ }
-    else if (!m.reachable) pageOffline();
+    else if (!m.reachable && page != Page::About) pageOffline();
     else switch (page) {
         case Page::Dashboard: pageDashboard(); break;
         case Page::Security: pageSecurity(); break;
@@ -1176,7 +1233,7 @@ void drawFrame() {
         case Page::General: pageGeneral(); break;
         case Page::About: pageAbout(); break;
     }
-    contentH = m.reachable ? cy + scrollY + 8 : 0;
+    contentH = (m.reachable || page == Page::About) ? cy + scrollY + 8 : 0;
     if (maxScroll() > 0) {
         const float track = viewH - 8, th_ = std::max(36.0f, track * viewH / contentH), ty = 4 + (track - th_) * scrollY / maxScroll();
         fill(box(viewW - 10, ty, 6, th_), 3, th.off, draggingScroll || mouseX > viewW - 16 ? .95f : .6f);
@@ -1247,6 +1304,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         loadTheme();
         rebuildEditFont();
         SetTimer(w, kPollTimer, 1500, nullptr);
+        SetTimer(w, 4, 4500, nullptr);
         refresh();
         return 0;
     case kRunMsg: {
@@ -1276,6 +1334,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     case WM_SETTINGCHANGE: loadTheme(); redraw(); return 0;
     case WM_TIMER:
         if (a == kPollTimer && !IsIconic(w)) refresh();
+        if (a == 4) { SetTimer(w, 4, 3600000, nullptr); if (!IsIconic(w)) checkUpdate(false); }
         if (a == kToastTimer) { KillTimer(w, kToastTimer); toastText.clear(); redraw(); }
         if (a == kAnimTimer) {
             bool moving = false;

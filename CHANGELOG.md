@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.1.0 (2026-12-18)
+
+- Windows, Android, macOS and Linux check GitHub for stable updates. Ignore pauses that version for seven days. Manual checks in About bypass the pause.
+- Added verified package downloads, repository links and TailRemote credit to About.
+- Install this release from GitHub to enable future update prompts.
+
 ## v3.0.0 (2026-12-17)
 
 - Combined Windows, Android, macOS and Linux packages in one release with SHA-256 checksums.

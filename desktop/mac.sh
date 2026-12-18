@@ -14,7 +14,7 @@ cp build/liblanremote.dylib "$lib"
 cp -R ../web "$res/web"
 cp ../LICENSE ../THIRD_PARTY_LICENSES.md "$res"
 swiftc -Osize -target "$target" helpers/input.swift -o "$bin/mac-input"
-swiftc -Osize -target "$target" -parse-as-library -import-objc-header host.h main.swift Capture.swift \
+swiftc -Osize -target "$target" -parse-as-library -import-objc-header host.h main.swift Capture.swift Updates.swift \
   -Lbuild -llanremote -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$bin/LanRemote"
 cat > "$app/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -25,7 +25,7 @@ cat > "$app/Contents/Info.plist" <<EOF
 <key>CFBundleIconFile</key><string>LanRemote</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>${version%%-*}</string>
-<key>CFBundleVersion</key><string>303</string>
+<key>CFBundleVersion</key><string>310</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSAudioCaptureUsageDescription</key><string>Share computer audio with the connected viewer.</string>
 <key>NSLocalNetworkUsageDescription</key><string>Accept connections on the selected private network.</string>

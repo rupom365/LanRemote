@@ -14,6 +14,10 @@ Mesh is optional and off by default. Mesh traffic uses the external Cloudflare c
 
 The local control API listens on 127.0.0.1:17591. Local applications can change host settings. Keep untrusted software off the host. Discovery publishes the PC name and connection metadata to nearby devices and can be turned off under Network.
 
+## Release checks
+
+Starting in 3.1.0, the apps request the latest public release metadata from GitHub over HTTPS. GitHub receives the connection IP and request metadata. Update checks send no pairing keys, password, screen contents or host configuration. An internet outage does not prevent local use. Packages are checked against the release asset digest supplied by GitHub. This relies on the security of the publisher’s account and GitHub. Android also verifies the installed app’s signing identity before opening the system installer.
+
 ## Native macOS and Linux hosts
 
 Hosting starts only after choosing an interface and granting capture access. The listener is bound to one private IPv4 address. It accepts LAN peers on LAN or Mesh-range peers on Mesh. The interface filter cannot establish organization membership. Restrict routes and participants in Cloudflare. Match the approval code over a separate trusted channel. LAN and Mesh trust are separate grants.

@@ -6,14 +6,14 @@ The C++ host reuses the project's TailRTC transport, HTTP server and Opus encode
 
 ## Install
 
-Download the matching file from the [3.0.0 release](https://github.com/rupom365/LanRemote/releases/tag/v3.0.0) and compare its SHA-256 digest with the accompanying manifest.
+Download the matching file from the [3.1.0 release](https://github.com/rupom365/LanRemote/releases/tag/v3.1.0) and compare its SHA-256 digest with the accompanying manifest.
 
 | System | Package | How to install |
 | --- | --- | --- |
 | Apple Silicon | arm64 DMG | Open the disk image and drag LanRemote into Applications |
 | Intel Mac | x64 DMG | Use the Intel disk image |
-| Ubuntu or Debian x64 | DEB | Run `sudo apt install ./LanRemote-3.0.0-linux-amd64.deb` |
-| Fedora x64 | RPM | Run `sudo dnf install ./LanRemote-3.0.0-linux-x86_64.rpm` |
+| Ubuntu or Debian x64 | DEB | Run `sudo apt install ./LanRemote-3.1.0-linux-amd64.deb` |
+| Fedora x64 | RPM | Run `sudo dnf install ./LanRemote-3.1.0-linux-x86_64.rpm` |
 | Other compatible Linux x64 | AppImage | Allow execution and open it from your desktop |
 
 **Upgrading from beta 1** — quit the previous host first. Use the matching installer or replace the old app. Native hosts keep separate trust stores, so pair devices again. Browser sign-in uses your browser profile. Existing stable Windows approvals are unaffected.

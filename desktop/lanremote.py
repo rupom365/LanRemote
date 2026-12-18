@@ -12,6 +12,7 @@ import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, Gdk, GLib, Gio
 from capture import Capture
+from updates import Updates
 
 root = Path(__file__).resolve().parent
 lib = c.CDLL(str(root / "liblanremote.so"))
@@ -52,6 +53,8 @@ class Window(Gtk.Window):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
         self.add(box)
         title = Gtk.HeaderBar(title="LanRemote", show_close_button=True)
+        self.updates = Updates(self, config, lib.lr_version().decode())
+        title.pack_end(button("About", self.updates.about))
         self.set_titlebar(title)
         self.stack = Gtk.Stack()
         switch = Gtk.StackSwitcher(stack=self.stack, halign=Gtk.Align.CENTER)
