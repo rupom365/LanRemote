@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#b7e5ff">
+<title>LanRemote — Remote desktop over your own network</title>
+<meta name="description" content="Control a Windows, Mac or Linux computer from your phone or browser. Connect over local Wi-Fi or pair through Cloudflare Mesh.">
+<link rel="canonical" href="https://remotelan.rupom.dev/">
+<meta property="og:title" content="LanRemote — Your desktop, within reach.">
+<meta property="og:description" content="A lightweight remote desktop for your own network.">
+<meta property="og:image" content="https://remotelan.rupom.dev/valley.webp">
+<link rel="icon" href="/mark.svg">
+<link rel="preload" href="/fonts/jakarta.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .7A11.6 11.6 0 0 0 8.3 23.3c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.3-3.2-.1-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.8 11.8 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.6.2 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.3c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12" stroke="currentColor" stroke-width="2" fill="none"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" fill="none"/></symbol>
+<symbol id="windows" viewBox="0 0 24 24"><path fill="currentColor" d="M1 1h10v10H1zm12 0h10v10H13zM1 13h10v10H1zm12 0h10v10H13z"/></symbol>
+<symbol id="mac" viewBox="0 0 24 24"><path fill="currentColor" d="M16.8 0c.2 2.7-1.8 5.4-4.7 5.5C11.9 3.2 13.8.5 16.8 0ZM21 8a5.3 5.3 0 0 0 .6 9c-1 2.5-3 6.4-5.3 6.4-1.6 0-2.4-1-4.2-1s-2.7 1-4.2 1C4.7 23.4.5 15.3 2.6 10c1.2-3 4.4-4.8 7.4-3.5 2.6 1.2 3 .3 5.7-.4C18 5.7 19.9 6.5 21 8Z"/></symbol>
+<symbol id="android" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="m6 8-2-4 1-.5 2.2 4a13 13 0 0 1 9.6 0l2.2-4 1 .5-2 4c3 1.8 5.2 5.4 5.5 9.5H.5C.8 13.4 3 9.8 6 8Zm1.5 5a1.25 1.25 0 1 0-2.5 0 1.25 1.25 0 1 0 2.5 0Zm11.5 0a1.25 1.25 0 1 0-2.5 0 1.25 1.25 0 1 0 2.5 0Z"/></symbol>
+<symbol id="linux" viewBox="0 0 24 24"><rect x="1" y="3" width="22" height="18" rx="3" fill="currentColor"/><path d="m5 8 4 4-4 4m6 0h7" fill="none" stroke="white" stroke-width="2"/></symbol>
+</svg>
+<div class="sky" id="top">
+<header class="wrap"><a class="brand" href="#top"><img src="/mark.svg" width="40" height="40" alt="">LanRemote</a>
+<nav id="nav"><a href="#setup">How it works</a><a href="#downloads">Downloads</a><a href="#faq">FAQ</a></nav>
+<a class="github" href="https://github.com/rupom365/LanRemote"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
+<button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button></header>
+<svg class="birds" viewBox="0 0 84 40" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path id="bird" d="M0 0h6v2h4v3h2V2h4V0h6v2h-5v2h-3v3h-4v-1H8V4H5V2H0z"/><use href="#bird" transform="translate(34 21) scale(.78)"/><use href="#bird" transform="translate(63 6) scale(.58)"/></svg>
+<main class="wrap intro">
+<a class="version" href="https://github.com/rupom365/LanRemote/releases/tag/v3.0.0"><i></i> v3.0.0 <span>Release notes</span> ↗</a>
+<h1>Your desktop,<br>within reach.</h1>
+<p>Control your computer from a phone or browser over Wi-Fi or Cloudflare Mesh.</p>
+<div class="actions"><a class="primary" id="recommended" href="#downloads"><svg><use href="#download"/></svg><span>Choose a download</span></a>
+<a href="#downloads" class="other">All platforms <span>↓</span></a></div>
+<small id="hint">Windows · macOS · Linux · Android</small>
+</main>
+</div>
+<section class="strip wrap" aria-label="Key features">
+<div><img src="/path.svg" alt=""><div><h3>Direct connection</h3><p>Screen and audio stream straight between your devices.</p></div></div>
+<div><img src="/disk.svg" alt=""><div><h3>Downloads under 2 MB</h3><p>Native desktop apps that use your system’s media libraries.</p></div></div>
+<div><img src="/key.svg" alt=""><div><h3>Trusted devices</h3><p>Pair once with a matching code. Revoke access from your computer.</p></div></div>
+</section>
+<section id="setup" class="wrap section setup">
+<div><div class="eyebrow">How it works</div><h2>From desk to phone.</h2>
+<ol><li><h3>Start on your computer</h3><p>Install LanRemote, choose a private network and set a password. On Mac or Linux, select Start sharing.</p></li>
+<li><h3>Open the address</h3><p>On the same Wi-Fi, type the address shown on your computer into a browser or the Android app.</p></li>
+<li><h3>Sign in and take control</h3><p>Enter your password, or choose Pair with PC and approve the matching code on your computer.</p></li></ol></div>
+<figure><img loading="lazy" class="desk" width="984" height="681" src="/dashboard.png" alt="LanRemote Windows dashboard showing an example Wi-Fi address, QR code and host controls"><img loading="lazy" class="phone" src="/phone.png" alt="Android Computers screen with Add computer"></figure>
+</section>
+<section class="downloads" id="downloads"><div class="wrap section">
+<div class="eyebrow">Downloads · v3.0.0</div><h2>Pick your platform.</h2>
+<p>Downloads open on GitHub. While the repository is private, sign in with an account that has access.</p>
+<div id="packages"></div>
+<noscript><a href="https://github.com/rupom365/LanRemote/releases/tag/v3.0.0">View all packages on GitHub ↗</a></noscript>
+<a class="inline" href="https://github.com/rupom365/LanRemote/releases/download/v3.0.0/SHA256SUMS.txt">SHA-256 checksums ↗</a>
+</div></section>
+<section id="faq" class="wrap section faq"><div><div class="eyebrow">FAQ</div><h2>Good to know.</h2></div>
+<div>
+<details><summary>Do I need a VPN?</summary><p>On the same trusted local network, you can connect directly. For access away from home, use Cloudflare One on both devices, enable Mesh on your host and approve the device there. <a class="inline" href="https://github.com/rupom365/LanRemote#optional-cloudflare-mesh-access">Mesh setup ↗</a></p></details>
+<details><summary>Can I connect from an iPhone or iPad?</summary><p>Use the computer’s address in your browser. There’s no native iOS app. Browser support and touch controls can vary by device.</p></details>
+<details><summary>How do I keep my computer private?</summary><p>Use a unique password on a trusted network. Sign-in uses HTTP. Never forward port 7575 to the internet. Turn off sharing when you’re finished and revoke devices you no longer use.</p></details>
+<details><summary>Why does GitHub show a 404?</summary><p>Private GitHub releases are visible only to signed-in users with permission. Check that you’re using the right GitHub account, then open the <a class="inline" href="https://github.com/rupom365/LanRemote/releases/tag/v3.0.0">release page ↗</a>.</p></details>
+</div></section>
+<footer><div class="wrap"><a class="brand" href="#top"><img src="/mark.svg" alt="" width="32" height="32">LanRemote</a><span>Built by <a href="https://github.com/rupom365">Rupom</a> · Based on <a href="https://github.com/LewisOrton/tailremote">TailRemote</a></span><a href="https://github.com/rupom365/LanRemote/blob/main/LICENSE">AGPL-3.0 ↗</a></div></footer>
+</body></html>
