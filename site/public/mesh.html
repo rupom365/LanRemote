@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cloudflare Mesh setup · LanRemote</title>
+<meta name="description" content="Reach your computer over mobile data or another network. Keep your router ports closed and approve each viewer on the host.">
+<link rel="canonical" href="https://remotelan.rupom.dev/mesh">
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/guide.css">
+<script type="module" src="/nav.js"></script>
+</head><body id="top">
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .7A11.6 11.6 0 0 0 8.3 23.3c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.3-3.2-.1-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.8 11.8 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.6.2 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.3c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12" stroke="currentColor" stroke-width="2" fill="none"/></symbol>
+</svg>
+<div class="mast"><header class="wrap"><a class="brand" href="/"><img src="/mark.svg" width="40" height="40" alt="">LanRemote</a>
+<nav id="nav"><a href="/#setup">How it works</a><a href="/#downloads">Downloads</a><a href="/guide" class="active">Guides</a><a href="/#faq">FAQ</a></nav>
+<a class="github" href="https://github.com/rupom365/LanRemote"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
+<button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button></header>
+<div class="wrap"><div class="eyebrow">LanRemote / Guides</div>
+<h1>Cloudflare Mesh setup</h1><p>Reach your computer over mobile data or another network. Keep your router ports closed and approve each viewer on the host.</p></div></div>
+<div class="tabs"><div class="wrap" role="navigation" aria-label="Guides"><a href="/guide">User guide</a><a href="/mesh" aria-current="page">Cloudflare Mesh</a><a href="/security">Privacy & security</a></div></div>
+<main class="wrap reading">
+<aside><div class="eyebrow">On this page</div><a href="#before">Before you start</a>
+<a href="#team">1. Choose who can join</a>
+<a href="#enroll">2. Connect both devices</a>
+<a href="#route">3. Route the Mesh addresses</a>
+<a href="#access">4. Limit inbound access</a>
+<a href="#host">5. Set up the host</a>
+<a href="#pair">6. Pair your viewer</a>
+<a href="#test">7. Test away from Wi-Fi</a>
+<a href="#fix">Troubleshooting</a><a href="/#downloads">Downloads ↓</a></aside>
+<article>
+<section id="before"><h2>Before you start</h2>
+<p>For two devices on the same trusted Wi-Fi, follow the <a href="/guide">local guide</a> instead. For remote access you need LanRemote on the computer, the Cloudflare One Client on both devices and someone at the computer for first approval. A browser can replace the LanRemote viewer app.</p>
+<p class="note">Already enrolled? Check that each device has its own Mesh IP and uses <strong>Traffic and DNS</strong>. Then <a href="#host">set up the host</a>. You can pair remotely without first pairing on Wi-Fi.</p>
+<p class="warning">Use an organization you control or trust. Mesh changes can affect other users. On a managed team, have the administrator review routing and access rules before enabling inbound connections.</p></section>
+<section id="team"><h2>1. Choose who can join</h2>
+<ol><li>Sign in to the <a href="https://dash.cloudflare.com/">Cloudflare dashboard</a>. Open <strong>Zero Trust</strong>. If this is your first time, finish organization setup and note the team name. For <code>example.cloudflareaccess.com</code>, enter only <code>example</code> in the client.</li>
+<li>Under <strong>Team &amp; Resources → Devices → Device profiles → Management</strong>, find <strong>Device enrollment permissions</strong> and choose <strong>Manage</strong>.</li>
+<li>Review or create an Allow policy for just the users who should enroll. For a personal setup, use your exact email address with your configured sign-in method. Check that a broader policy does not admit unintended users.</li></ol>
+<p><a href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/device-enrollment/">Cloudflare enrollment instructions ↗</a></p></section>
+<section id="enroll"><h2>2. Connect both devices</h2>
+<ol><li>In the main Cloudflare dashboard, open <strong>Networking → Mesh → Add participant → Add device</strong>. Choose the operating system and use the provided installer or QR code. For two clients you can skip the node and Tunnel setup.</li>
+<li>On the computer, open the Cloudflare One Client, select <strong>Zero Trust</strong>, enter the team name and sign in. If already using the consumer client, look in <strong>Preferences → Account</strong> for the Zero Trust login.</li>
+<li>Repeat on the viewer with the same team. On Android, install <strong>Cloudflare One Agent</strong>, approve the VPN request for that app and turn the connection on. A second VPN may interfere.</li>
+<li>Return to <strong>Networking → Mesh</strong>. Find the computer and viewer in the participants list. Note which IP belongs to each. If the wizard already configured the settings below, verify them before making changes.</li></ol>
+<p><a href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/">Device-specific sign-in instructions ↗</a></p></section>
+<section id="route"><h2>3. Route the Mesh addresses</h2>
+<p>In Zero Trust open <strong>Team &amp; Resources → Devices → Device profiles → General profiles</strong>. Check which profile each device receives. Create a dedicated profile if needed. Match only the intended devices and check its priority. An email rule alone can match other devices signed in as you.</p>
+<ol><li>Under <strong>Settings</strong> set the client mode to <strong>Traffic and DNS</strong>. DNS only cannot carry the screen connection. Select <strong>MASQUE</strong> for the tunnel protocol where available.</li>
+<li>Open <strong>Split Tunnels</strong>. For a dedicated Mesh-only profile, choose <strong>Include</strong> and add <code>100.96.0.0/12</code>. Keep any other routes your organization requires. In an existing Exclude profile, check for exclusions of that block or its parent <code>100.64.0.0/10</code>. Ask the administrator to resolve conflicts instead of removing broad exclusions.</li>
+<li>Save and reconnect both clients. Check the active profile on each device.</li></ol>
+<p class="note">LanRemote 3 supports the default IPv4 pool from <code>100.96.0.0</code> through <code>100.111.255.255</code>. A custom Cloudflare pool outside this range will not work.</p>
+<p><a href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/device-profiles/">Device profiles ↗</a></p></section>
+<section id="access"><h2>4. Limit inbound access</h2>
+<p class="warning">Inbound connectivity can expose other services to enrolled peers. Review the account-wide impact first. A device profile controls routing, but routing alone does not restrict who can reach the computer.</p>
+<ol><li>In <a href="https://developers.cloudflare.com/cloudflare-one/traffic-controls/network-policies/">Gateway network policies</a>, restrict access to the host’s Mesh IP. Allow only the intended viewer and service traffic, then block other sources to that destination. Review rule order and existing services before applying. LanRemote uses TCP 7575 by default plus negotiated UDP media ports.</li>
+<li>Under <strong>Zero Trust → Traffic controls → Traffic settings</strong>, check the <strong>Proxy and inspection</strong> settings. Enable the Gateway proxy for TCP and UDP. ICMP is optional.</li>
+<li>In the <a href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/settings/">device client settings</a>, verify <strong>Assign a unique IP address to each device</strong> where available and <strong>Allow all Cloudflare One traffic to reach enrolled devices</strong>. Check the scope of these controls before saving.</li>
+<li>Reconnect both clients. Verify distinct Mesh IPs. On the computer, allow LanRemote through the local firewall for the intended Mesh peer. Restrict the rule to the application and viewer’s Mesh IP where possible. Leave the firewall on.</li></ol>
+<p><a href="https://developers.cloudflare.com/mesh/get-started/#required-account-settings">Cloudflare account requirements ↗</a> · <a href="https://developers.cloudflare.com/cloudflare-one/traffic-controls/proxy/">Gateway proxy ↗</a></p></section>
+<section id="host"><h2>5. Set up the host</h2>
+<h3>Windows</h3><p>Disconnect active viewers. On the Dashboard enable <strong>Remote access</strong>. Under Security, set a unique password and keep <strong>Require a password</strong> on. Open <strong>Cloudflare Mesh → Allow Mesh connections</strong>. Copy the URL shown there.</p>
+<p>Under <strong>Remote permissions</strong>, leave control, audio, clipboard and file transfers off until needed. Global Security settings also apply.</p>
+<h3>Mac or Linux</h3><p>In the sharing window choose the Cloudflare adapter’s Mesh IP. Verify the address against the participants list, especially if you use other VPNs. Select the screen and permissions, then <strong>Start sharing</strong>. These hosts listen on one selected address at a time.</p>
+<p class="note">Example only — <code>http://100.96.0.25:7575</code>. Use the host’s actual Mesh IP and port. The website address and the phone’s IP won’t connect you to your desktop.</p></section>
+<section id="pair"><h2>6. Pair your viewer</h2>
+<p>Use the steps below for a new phone or browser. Mesh requires an approved device key. A password alone cannot sign you in remotely.</p>
+<ol><li>Open the host’s Mesh address in a browser on the enrolled viewer. On Android, choose <strong>Add computer</strong>, enter the Mesh address as the primary address for remote-only access, save and tap <strong>Connect</strong>. If you saved the Mesh address as a second route, tap <strong>Via Mesh</strong> instead.</li>
+<li>On the host, choose <strong>Pair device</strong> in Cloudflare Mesh on Windows or the active sharing window on Mac and Linux. You have two minutes.</li>
+<li>On the viewer select <strong>Pair with PC</strong>. Compare all three groups of the code with the host. If someone else is helping, compare by a separate trusted call. Cancel if any group differs.</li>
+<li>On Windows choose <strong>Review → Approve</strong>. This grants the key both local and Mesh access. On Mac or Linux choose <strong>Approve matching code</strong>. Return to the viewer and choose <strong>Connect</strong> or <strong>Connect after approval</strong>.</li></ol>
+<details><summary>Already paired an Android phone on your Windows LAN?</summary><p>On Windows open <strong>Cloudflare Mesh → Device access</strong>. Enable the matching trusted device and confirm. On Android open the saved computer’s <strong>More → Edit</strong>. Keep the LAN address, put the Mesh IP in the second address field, and save. Use <strong>Via Mesh</strong> away from home and <strong>Connect</strong> on Wi-Fi. A browser using a new address needs its own pairing.</p></details></section>
+<section id="test"><h2>7. Test away from Wi-Fi</h2>
+<p>Leave the host awake and connected. On your phone turn Wi-Fi off, keep Cloudflare One connected and use mobile data. Open the saved Mesh connection. Confirm the screen updates and the intended viewer appears on the host. End the session when finished.</p>
+<p>To turn remote access off, disable <strong>Allow Mesh connections</strong> on Windows or select <strong>Stop sharing</strong> on Mac or Linux. For a lost device, <a href="/security#lost">revoke its approval too</a>.</p></section>
+<section id="fix"><h2>Troubleshooting</h2>
+<details><summary>The computer has no Mesh address</summary><p>Verify the team, participant registration, assigned IP and active profile. Check Traffic and DNS, unique addresses and inbound connectivity. Reconnect the client, then refresh addresses in LanRemote.</p></details>
+<details><summary>The address times out</summary><p>Check the computer is awake and use its current Mesh URL. Confirm the route on both devices and check the host firewall and Gateway network logs for blocked connections. A connected VPN icon alone doesn’t test the application.</p></details>
+<details><summary>I can sign in but video never starts</summary><p>Check UDP proxying, network policies and firewall rules for WebRTC traffic. Allow screen recording on Mac or confirm the Wayland screen picker. Try reconnecting after changing permissions.</p></details>
+<details><summary>I can see the screen but can’t type or hear sound</summary><p>Disconnect first. On Windows check Security and Mesh remote permissions, including PC sound. On Mac or Linux restart sharing with the relevant options. Reconnect and tap the viewer speaker.</p></details>
+<details><summary>Pairing expired or approval is missing</summary><p>Sign out of an existing browser session, disconnect other viewers, cancel any local pairing window and start Mesh pairing again. Use the same browser profile and address on return.</p></details>
+<p>For dashboard changes, see <a href="https://developers.cloudflare.com/mesh/guides/connect-client-devices/">Cloudflare’s two-device guide ↗</a>.</p></section>
+<div class="next"><a href="/security">Review privacy and security →</a><a href="#top">Top ↑</a></div>
+</article></main>
+<footer><div class="wrap"><a class="brand" href="/"><img src="/mark.svg" alt="" width="32" height="32">LanRemote</a><a href="/security">Privacy &amp; security</a><span>Built by <a href="https://github.com/rupom365">Rupom</a> · Based on <a href="https://github.com/LewisOrton/tailremote">TailRemote</a></span><a href="https://github.com/rupom365/LanRemote/blob/main/LICENSE">AGPL-3.0 ↗</a></div></footer>
+</body></html>

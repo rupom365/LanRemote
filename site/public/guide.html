@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Using LanRemote · LanRemote</title>
+<meta name="description" content="Start with a computer and a second device on the same trusted network. You can use a phone, tablet or another computer as the viewer.">
+<link rel="canonical" href="https://remotelan.rupom.dev/guide">
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/guide.css">
+<script type="module" src="/nav.js"></script>
+</head><body id="top">
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .7A11.6 11.6 0 0 0 8.3 23.3c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.3-3.2-.1-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.8 11.8 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.6.2 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.3c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12" stroke="currentColor" stroke-width="2" fill="none"/></symbol>
+</svg>
+<div class="mast"><header class="wrap"><a class="brand" href="/"><img src="/mark.svg" width="40" height="40" alt="">LanRemote</a>
+<nav id="nav"><a href="/#setup">How it works</a><a href="/#downloads">Downloads</a><a href="/guide" class="active">Guides</a><a href="/#faq">FAQ</a></nav>
+<a class="github" href="https://github.com/rupom365/LanRemote"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
+<button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button></header>
+<div class="wrap"><div class="eyebrow">LanRemote / Guides</div>
+<h1>Using LanRemote</h1><p>Start with a computer and a second device on the same trusted network. You can use a phone, tablet or another computer as the viewer.</p></div></div>
+<div class="tabs"><div class="wrap" role="navigation" aria-label="Guides"><a href="/guide" aria-current="page">User guide</a><a href="/mesh">Cloudflare Mesh</a><a href="/security">Privacy & security</a></div></div>
+<main class="wrap reading">
+<aside><div class="eyebrow">On this page</div><a href="#choose">Choose a connection</a>
+<a href="#host">Set up the computer</a>
+<a href="#viewer">Connect the viewer</a>
+<a href="#pair">Trust a personal device</a>
+<a href="#controls">Touch, typing and audio</a>
+<a href="#finish">Disconnect or stop sharing</a>
+<a href="#help">If it won’t connect</a><a href="/#downloads">Downloads ↓</a></aside>
+<article>
+<section id="choose"><h2>Choose a connection</h2>
+<p>The <strong>host</strong> is the computer you want to control. The <strong>viewer</strong> is the device in your hand. Install LanRemote on the host. On the viewer, use a browser or the Android app.</p>
+<p>On the same home network, you can connect without an account or VPN. For mobile data or another network, follow the <a href="/mesh">Cloudflare Mesh guide</a>.</p>
+<p class="warning">Use a trusted network. Local sign-in uses unencrypted HTTP. Keep the host behind your firewall and never forward its port to the internet.</p></section>
+<section id="host"><h2>Set up the computer</h2>
+<p><a href="/#downloads">Download the host for your system</a>. While GitHub access is private, sign in with an authorized account. Check the <a href="/security#downloads">download precautions</a> before installing.</p>
+<h3>Windows</h3><ol><li>Use x64 on 64-bit Windows or x86 on 32-bit Windows. For a portable copy, extract the ZIP and keep the Web folder next to LanRemote.exe.</li>
+<li>Launch LanRemote. Choose <strong>Set password</strong>, use a unique password and keep <strong>Require a password</strong> on under Security.</li>
+<li>On the Dashboard turn on <strong>Remote access</strong>. Select your Wi-Fi or Ethernet address. If Windows prompts for firewall access, limit it to the trusted network.</li></ol>
+<img src="/dashboard.png" alt="Example Windows dashboard with the address 192.168.1.42 and controls for sharing" width="984" height="681" loading="lazy">
+<p>Use the address on <strong>your own dashboard</strong>. The example and QR code above are for illustration.</p>
+<h3>macOS 13 or later</h3><p>Choose Apple Silicon or Intel in Downloads. Open the DMG and copy LanRemote to Applications. Choose <strong>Share this Mac</strong>, your LAN address and a display. Set a password of at least 12 characters. Select <strong>Start sharing</strong>. Grant screen recording access and, for remote input, Accessibility permission.</p>
+<h3>Linux x64</h3><p>Use the DEB on Ubuntu or Debian, or RPM on Fedora. The AppImage also needs compatible system libraries. Open <strong>Share this desktop</strong>, select a LAN address and monitor, and set a password of at least 12 characters. Choose any optional permissions and press <strong>Start sharing</strong>. On Wayland confirm the screen picker and any separate input request.</p>
+<p class="note">Mac and Linux share one address, one display and one viewer at a time. Keep the app open. Stop and restart sharing to change permissions. The LAN password lasts for that sharing session.</p></section>
+<section id="viewer"><h2>Connect the viewer</h2>
+<h3>From a browser</h3><p>On the second device, enter the full address from the host in the browser address bar, including <code>http://</code> and the port. For example, <code>http://192.168.1.42:7575</code>. On Windows you can also scan the live dashboard QR code. Enter the LanRemote password. The website you’re reading does not connect to your computer.</p>
+<h3>From Android</h3><p>Install the signed universal APK on Android 8 or later. Open <strong>Computers</strong> and select a discovered Windows PC or tap <strong>Add computer</strong> and enter the host address manually. Use the manual option for Mac or Linux. Choose <strong>Connect</strong> and sign in with the host password.</p>
+<h3>From another Mac or Linux PC</h3><p>Select <strong>Connect to a computer</strong>, enter the host’s address and choose <strong>Open viewer</strong>. Sign in in your default browser.</p></section>
+<section id="pair"><h2>Trust a personal device</h2>
+<p>Pairing is optional on the LAN. It lets an approved viewer reconnect without typing the password. Avoid pairing shared devices.</p>
+<ol><li>Sign out on the viewer and disconnect active sessions. On Windows keep password protection on and choose <strong>Security → Trusted devices → Add device</strong>. On Mac or Linux choose <strong>Pair device</strong> while sharing.</li>
+<li>Open the host’s address on the viewer and choose <strong>Pair with PC</strong> within two minutes.</li>
+<li>Compare all three code groups. If they match, choose <strong>Review → Approve</strong> on Windows or <strong>Approve matching code</strong> on Mac or Linux.</li>
+<li>Connect from the viewer. Reuse the same saved computer or browser profile and address. A new browser profile or cleared site data may require a new pairing.</li></ol>
+<p><a href="/mesh#pair">Pair over Cloudflare Mesh instead →</a></p></section>
+<section id="controls"><h2>Touch, typing and audio</h2>
+<details open><summary>Tap, scroll and drag</summary><p>Tap once to click or tap with two fingers to right-click. Swipe vertically to scroll. Hold for about half a second before dragging. Tap the fps or Data Saver control to adjust scrolling speed. Pinch to zoom and use three fingers to pan.</p></details>
+<details><summary>Move the pointer and find hidden controls</summary><p>Use the mouse button to switch between direct touch and trackpad mode. On Android tap the middle of the top edge in portrait or the right edge in landscape. Unpin the toolbar to let it hide. On Wayland, use trackpad mode and check the pointer before clicking.</p></details>
+<details><summary>Type or send a shortcut</summary><p>When a Windows host detects an editable field, tapping it can open the phone keyboard. Some custom controls don’t report focus. Use the keyboard icon for PC shortcut keys such as Ctrl, Alt and Esc. View-only sessions block input.</p></details>
+<details><summary>Rotate the screen</summary><p>On Android, open the sliders on Computers. Select <strong>Auto-rotate in LanRemote</strong> or <strong>Lock when connected</strong>, then Save. In a session tap the edge padlock to lock or unlock the current angle.</p></details>
+<details><summary>Hear the computer</summary><p>Tap the speaker and check the viewer’s media volume. Play sound through the host’s default output. On Windows Mesh enable <strong>PC sound</strong> before connecting. On Mac or Linux enable computer audio before starting the share.</p></details></section>
+<section id="finish"><h2>Disconnect or stop sharing</h2>
+<p>Sign out in the viewer when finished. On Windows, disconnect individual viewers on the Dashboard or turn off <strong>Remote access</strong> to stop hosting. Closing the window leaves the tray host running. On Mac and Linux select <strong>Stop sharing</strong>.</p><p>Signing out preserves trusted devices. <a href="/security#lost">Revoke an approval</a> if you no longer control the device.</p></section>
+<section id="help"><h2>If it won’t connect</h2>
+<p>Check that the host is awake, sharing is on and both devices are on the same trusted network. Guest Wi-Fi can isolate devices. Try the current IP and port manually. Check the firewall’s app rule without disabling the firewall.</p><p>If the login page works but the screen stays blank, check that the host has screen capture permission and that WebRTC traffic can pass over UDP. For remote connections see <a href="/mesh#fix">Mesh troubleshooting</a>.</p></section>
+<div class="next"><a href="/mesh">Set up Cloudflare Mesh →</a><a href="#top">Top ↑</a></div>
+</article></main>
+<footer><div class="wrap"><a class="brand" href="/"><img src="/mark.svg" alt="" width="32" height="32">LanRemote</a><a href="/security">Privacy &amp; security</a><span>Built by <a href="https://github.com/rupom365">Rupom</a> · Based on <a href="https://github.com/LewisOrton/tailremote">TailRemote</a></span><a href="https://github.com/rupom365/LanRemote/blob/main/LICENSE">AGPL-3.0 ↗</a></div></footer>
+</body></html>

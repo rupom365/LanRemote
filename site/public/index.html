@@ -27,7 +27,7 @@
 </svg>
 <div class="sky" id="top">
 <header class="wrap"><a class="brand" href="#top"><img src="/mark.svg" width="40" height="40" alt="">LanRemote</a>
-<nav id="nav"><a href="#setup">How it works</a><a href="#downloads">Downloads</a><a href="#faq">FAQ</a></nav>
+<nav id="nav"><a href="#setup">How it works</a><a href="#downloads">Downloads</a><a href="/guide">Guides</a><a href="#faq">FAQ</a></nav>
 <a class="github" href="https://github.com/rupom365/LanRemote"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
 <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button></header>
 <svg class="birds" viewBox="0 0 84 40" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path id="bird" d="M0 0h6v2h4v3h2V2h4V0h6v2h-5v2h-3v3h-4v-1H8V4H5V2H0z"/><use href="#bird" transform="translate(34 21) scale(.78)"/><use href="#bird" transform="translate(63 6) scale(.58)"/></svg>
@@ -49,7 +49,8 @@
 <div><div class="eyebrow">How it works</div><h2>From desk to phone.</h2>
 <ol><li><h3>Start on your computer</h3><p>Install LanRemote, choose a private network and set a password. On Mac or Linux, select Start sharing.</p></li>
 <li><h3>Open the address</h3><p>On the same Wi-Fi, type the address shown on your computer into a browser or the Android app.</p></li>
-<li><h3>Sign in and take control</h3><p>Enter your password, or choose Pair with PC and approve the matching code on your computer.</p></li></ol></div>
+<li><h3>Sign in and take control</h3><p>Enter your password, or choose Pair with PC and approve the matching code on your computer.</p></li></ol>
+<div class="guide-links"><a href="/guide">User guide →</a><a href="/mesh">Cloudflare Mesh →</a><a href="/security">Privacy &amp; security →</a></div></div>
 <figure><img loading="lazy" class="desk" width="984" height="681" src="/dashboard.png" alt="LanRemote Windows dashboard showing an example Wi-Fi address, QR code and host controls"><img loading="lazy" class="phone" src="/phone.png" alt="Android Computers screen with Add computer"></figure>
 </section>
 <section class="downloads" id="downloads"><div class="wrap section">
@@ -61,10 +62,10 @@
 </div></section>
 <section id="faq" class="wrap section faq"><div><div class="eyebrow">FAQ</div><h2>Good to know.</h2></div>
 <div>
-<details><summary>Do I need a VPN?</summary><p>On the same trusted local network, you can connect directly. For access away from home, use Cloudflare One on both devices, enable Mesh on your host and approve the device there. <a class="inline" href="https://github.com/rupom365/LanRemote#optional-cloudflare-mesh-access">Mesh setup ↗</a></p></details>
+<details><summary>Do I need a VPN?</summary><p>On the same trusted local network, you can connect directly. For access away from home, use Cloudflare One on both devices, enable Mesh on your host and approve the device there. <a class="inline" href="/mesh">Mesh setup →</a></p></details>
 <details><summary>Can I connect from an iPhone or iPad?</summary><p>Use the computer’s address in your browser. There’s no native iOS app. Browser support and touch controls can vary by device.</p></details>
-<details><summary>How do I keep my computer private?</summary><p>Use a unique password on a trusted network. Sign-in uses HTTP. Never forward port 7575 to the internet. Turn off sharing when you’re finished and revoke devices you no longer use.</p></details>
+<details><summary>How do I keep my computer private?</summary><p>Use a unique password on a trusted network. Sign-in uses HTTP. Never forward port 7575 to the internet. Turn off sharing when you’re finished and revoke devices you no longer use. <a class="inline" href="/security">Security guide →</a></p></details>
 <details><summary>Why does GitHub show a 404?</summary><p>Private GitHub releases are visible only to signed-in users with permission. Check that you’re using the right GitHub account, then open the <a class="inline" href="https://github.com/rupom365/LanRemote/releases/tag/v3.0.0">release page ↗</a>.</p></details>
 </div></section>
-<footer><div class="wrap"><a class="brand" href="#top"><img src="/mark.svg" alt="" width="32" height="32">LanRemote</a><span>Built by <a href="https://github.com/rupom365">Rupom</a> · Based on <a href="https://github.com/LewisOrton/tailremote">TailRemote</a></span><a href="https://github.com/rupom365/LanRemote/blob/main/LICENSE">AGPL-3.0 ↗</a></div></footer>
+<footer><div class="wrap"><a class="brand" href="#top"><img src="/mark.svg" alt="" width="32" height="32">LanRemote</a><a href="/security">Privacy &amp; security</a><span>Built by <a href="https://github.com/rupom365">Rupom</a> · Based on <a href="https://github.com/LewisOrton/tailremote">TailRemote</a></span><a href="https://github.com/rupom365/LanRemote/blob/main/LICENSE">AGPL-3.0 ↗</a></div></footer>
 </body></html>

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy & security · LanRemote</title>
+<meta name="description" content="Know what a viewer can see, where sign-in details are stored and how to cut off access if a device goes missing.">
+<link rel="canonical" href="https://remotelan.rupom.dev/security">
+<link rel="icon" href="/mark.svg">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/guide.css">
+<script type="module" src="/nav.js"></script>
+</head><body id="top">
+<svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<symbol id="github" viewBox="0 0 24 24"><path fill="currentColor" d="M12 .7A11.6 11.6 0 0 0 8.3 23.3c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.5-1.4-1.3-1.7-1.3-1.7-1.1-.8.1-.8.1-.8 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.4-1.3-5.4-5.8 0-1.3.5-2.4 1.3-3.2-.1-.3-.6-1.6.1-3.2 0 0 1-.3 3.3 1.2a11.8 11.8 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.7 1.6.2 2.9.1 3.2.8.8 1.3 1.9 1.3 3.2 0 4.5-2.8 5.5-5.4 5.8.4.4.8 1.1.8 2.2v3.3c0 .4.2.7.8.6A11.6 11.6 0 0 0 12 .7Z"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M6 18 18 6M6 6h12v12" stroke="currentColor" stroke-width="2" fill="none"/></symbol>
+</svg>
+<div class="mast"><header class="wrap"><a class="brand" href="/"><img src="/mark.svg" width="40" height="40" alt="">LanRemote</a>
+<nav id="nav"><a href="/#setup">How it works</a><a href="/#downloads">Downloads</a><a href="/guide" class="active">Guides</a><a href="/#faq">FAQ</a></nav>
+<a class="github" href="https://github.com/rupom365/LanRemote"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
+<button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button></header>
+<div class="wrap"><div class="eyebrow">LanRemote / Guides</div>
+<h1>Privacy & security</h1><p>Know what a viewer can see, where sign-in details are stored and how to cut off access if a device goes missing.</p></div></div>
+<div class="tabs"><div class="wrap" role="navigation" aria-label="Guides"><a href="/guide">User guide</a><a href="/mesh">Cloudflare Mesh</a><a href="/security" aria-current="page">Privacy & security</a></div></div>
+<main class="wrap reading">
+<aside><div class="eyebrow">On this page</div><a href="#first">Before sharing</a>
+<a href="#network">What crosses the network</a>
+<a href="#permissions">Limit remote control</a>
+<a href="#storage">Passwords and device keys</a>
+<a href="#lost">Lost or unfamiliar device</a>
+<a href="#downloads">Check your download</a>
+<a href="#site">This website</a><a href="/#downloads">Downloads ↓</a></aside>
+<article>
+<section id="first"><h2>Before sharing</h2>
+<p class="warning"><strong>Never expose the host to the public internet.</strong> LanRemote serves its viewer and sign-in page over unencrypted HTTP. Do not forward port 7575, publish the host behind a public proxy or use it on untrusted shared Wi-Fi.</p>
+<p>Keep password protection on. Use a password you do not use anywhere else. Start with viewing only. Close sensitive windows, hide notifications and check the selected screen. Only approve a connection you initiated.</p>
+<p><a href="#lost">Lost a phone or spotted an unknown viewer? Stop access now ↓</a></p></section>
+<section id="network"><h2>What crosses the network</h2>
+<h3>Local sessions</h3><p>The screen and optional sound use WebRTC. Media encryption does not protect the HTTP page that sets up the connection. Someone able to intercept network traffic could read passwords, session cookies or file transfers. Someone able to modify that traffic could replace the viewer itself.</p>
+<p>On Windows, discovery can advertise the computer’s name and connection details to nearby devices. Turn off discovery under <strong>Network</strong> and enter the address manually if you prefer.</p>
+<h3>Cloudflare Mesh</h3><p>Remote connections travel through your organization’s Cloudflare network. LanRemote still uses HTTP inside it. Only join a team you trust. Network administrators can set routing and inspection policies and may have access to connection logs. A private IP address alone does not prove who owns a device.</p>
+<p>Restrict who can enroll and reach the host. On Windows, turning off a device’s Mesh permission can leave its LAN trust intact. On Mac and Linux, LAN and Mesh approvals are separate. <a href="/mesh#access">Check Mesh access settings →</a></p></section>
+<section id="permissions"><h2>Limit remote control</h2>
+<p>Anyone with keyboard and mouse access can act as you in the signed-in session. Their actions can affect applications outside the shared display. Audio can include private conversations playing through your speakers.</p>
+<h3>Windows</h3><p>Under <strong>Security</strong>, turn off input, clipboard and file access unless needed. Clipboard sharing can expose copied passwords or recovery codes. File permissions can allow uploads and downloads. For Mesh, review <strong>Cloudflare Mesh → Remote permissions</strong> as well. Disconnect viewers before expanding access.</p>
+<h3>Mac and Linux</h3><p>Leave mouse and keyboard access and computer audio unchecked for screen-only sharing. Stop sharing to change these options. The native hosts in version 3 do not provide clipboard sync or file transfer.</p></section>
+<section id="storage"><h2>Passwords and device keys</h2>
+<p>Trusted sign-in uses a device key. Compare all three groups of the displayed code before approving. A familiar device name or address is not enough. Cancel an unfamiliar request, even if the name looks right.</p>
+<details open><summary>What stays on the host?</summary><p>Windows stores a salted password hash and the public keys and names of approved devices. Mac and Linux keep approved public keys in the current user’s app data and hold the sharing password in memory during the session. Stopping a session leaves approvals in place.</p></details>
+<details><summary>What stays on Android?</summary><p>The app signs pairing challenges with Android Keystore. If you choose to save passwords, they are encrypted on the phone. Use <strong>Forget all sign-ins</strong> to clear saved credentials on a phone you still have. Revoke the host approval separately.</p></details>
+<details><summary>What stays in the browser?</summary><p>Sign-in uses a session cookie. Pairing also stores a private signing key in the browser’s site data for that host address. Someone with a copy of your browser profile could obtain that key. Avoid pairing a shared browser. Clearing site data may require pairing again, but does not remove the public key on the host.</p></details></section>
+<section id="lost"><h2>Lost or unfamiliar device</h2>
+<ol><li><strong>Stop the session.</strong> On Windows turn off Remote access on the Dashboard and use <strong>Security → Sign out all devices</strong>. On macOS or Linux choose <strong>Stop sharing</strong>.</li>
+<li><strong>Revoke the key.</strong> On Windows choose Security → Trusted devices → Revoke. On Mac or Linux select the entry in Trusted devices and choose Revoke device. Remove any separate browser or Mesh approvals for the lost device.</li>
+<li><strong>Change the password</strong> if it was stored, shared or exposed. Choose a fresh password when restarting a Mac or Linux share. A password change alone leaves device approvals intact.</li>
+<li><strong>Remove Mesh access.</strong> Disable the device’s Mesh grant and ask your Cloudflare administrator to revoke its registration. Review other enrolled devices before turning sharing back on.</li>
+<li>If you suspect someone controlled the computer, review recent activity, transfers and accounts that were open. Change exposed credentials from a device you trust.</li></ol></section>
+<section id="downloads"><h2>Check your download</h2>
+<p>Use the <a href="/#downloads">downloads on this site</a>. They link to the project’s GitHub release. Android APKs are release-signed. Windows and Linux packages are unsigned. Mac packages have ad hoc signatures and no Apple notarization. If your system blocks an installer, keep its protections enabled and verify the source before continuing.</p>
+<p>Compare the file’s SHA-256 digest with the matching filename in <a href="https://github.com/rupom365/LanRemote/releases/download/v3.0.0/SHA256SUMS.txt">SHA256SUMS.txt ↗</a>. Replace the example filename with your download. A mismatch means you should stop. A matching checksum checks file integrity, but does not establish publisher identity.</p>
+<details><summary>Windows PowerShell</summary><p>In the download folder, run <code>Get-FileHash .\LanRemote-3.0.0-windows-x64-setup.exe -Algorithm SHA256</code>.</p></details>
+<details><summary>macOS Terminal</summary><p>In the download folder, run <code>shasum -a 256 LanRemote-3.0.0-mac-arm64.dmg</code>.</p></details>
+<details><summary>Linux terminal</summary><p>In the download folder, run <code>sha256sum LanRemote-3.0.0-linux-amd64.deb</code>.</p></details></section>
+<section id="site"><h2>This website</h2>
+<p>This site provides documentation and download links. It doesn’t ask for your host password or pairing code. The download suggestion uses browser and device information locally. Fonts and illustrations are served with the site.</p><p>Cloudflare serves these pages. GitHub handles release access and downloads. These services receive web requests and may process connection information under their own policies. See <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare privacy ↗</a> and <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub privacy ↗</a>.</p></section>
+<div class="next"><a href="/guide">Open the user guide →</a><a href="#top">Top ↑</a></div>
+</article></main>
+<footer><div class="wrap"><a class="brand" href="/"><img src="/mark.svg" alt="" width="32" height="32">LanRemote</a><a href="/security">Privacy &amp; security</a><span>Built by <a href="https://github.com/rupom365">Rupom</a> · Based on <a href="https://github.com/LewisOrton/tailremote">TailRemote</a></span><a href="https://github.com/rupom365/LanRemote/blob/main/LICENSE">AGPL-3.0 ↗</a></div></footer>
+</body></html>
