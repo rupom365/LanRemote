@@ -1,33 +1,55 @@
+[![LanRemote — remote desktop over your own network for Windows, macOS, Linux and Android](docs/assets/lanremote-cover.png)](https://remotelan.rupom.dev/)
+
 # LanRemote
 
-Control a Windows PC from a browser or Android device on a trusted local network. The Windows host serves the viewer itself and streams directly over WebRTC. No cloud account, relay, Tailscale setup or session link is required.
+**Control a Windows, Mac or Linux computer from Android or a web browser.** LanRemote streams your desktop and computer audio over WebRTC. On a trusted local network, the host serves the viewer directly. You can connect without a cloud account, VPN or relay.
+
+[**Download for your device**](https://remotelan.rupom.dev/#downloads) · [Latest GitHub release](https://github.com/rupom365/LanRemote/releases/latest) · [User guide](https://remotelan.rupom.dev/guide) · [Cloudflare Mesh setup](https://remotelan.rupom.dev/mesh) · [Privacy & security](https://remotelan.rupom.dev/security)
 
 ## Downloads
 
-[Windows installers and ZIPs, Android APKs, macOS disk images, Linux packages and checksums](https://github.com/rupom365/LanRemote/releases/latest)
+| Device | What to use | What you can do |
+| --- | --- | --- |
+| Windows | x64 or x86 installer, or portable ZIP | Share your PC, manage viewers and control access to input, clipboard, files and audio. |
+| macOS 13+ | Apple Silicon or Intel DMG | Share a display with optional sound and remote input. Open another computer in your browser. |
+| Linux x64 | DEB, RPM or AppImage | Host an X11 or Wayland desktop using GTK and GStreamer. System libraries are required. |
+| Android 8+ | Signed universal APK or an architecture-specific APK | Find nearby Windows PCs, control the pointer, type with your phone keyboard and wake compatible PCs. |
+| Browser | Open the host address directly | Connect from another device without installing a viewer. |
 
-For Windows 3.1.0 choose x64 on 64-bit Windows and x86 on 32-bit Windows. The binaries are unsigned. Run setup over the same architecture to preserve settings. For Android 3.1.0 choose the signed universal APK or your CPU ABI. Android 1.5.0 can update in place. Earlier package names require a separate install and fresh pairing. The local dist folder is generated during packaging and is excluded from Git.
+[Download all packages and SHA-256 checksums](https://github.com/rupom365/LanRemote/releases/latest) · [Mac and Linux requirements](docs/DESKTOP.md) · [Release history](CHANGELOG.md)
 
-## Updates
-
-Install 3.1.0 manually once if you have an earlier version. While the desktop panel or Android Computers screen is open, LanRemote checks the public GitHub stable release daily when idle. Ignore pauses reminders for that release for seven days. A newer release has its own reminder. Choose About → Check for updates at any time, including during the pause. Android puts About in Computers settings.
-
-Downloads start only after confirmation. The app checks the package against the GitHub SHA-256 digest. Finish installation with your operating system. Windows portable users extract the ZIP to a separate folder. Stop sharing before replacing files. Local connections remain available without internet access.
-
-## macOS and Linux
-
-[Installation, desktop permissions and pairing](docs/DESKTOP.md) · [Native downloads](https://github.com/rupom365/LanRemote/releases/tag/v3.1.0)
-
-Native AppKit and GTK hosts share one display with one viewer at a time. The viewer opens in the system browser. Linux packages use system multimedia libraries. Pair again when upgrading from the Electron preview.
+Windows and Linux packages are unsigned. Mac builds are ad hoc signed and do not have Apple notarization. Android uses the package `dev.rupom.lanremote`. If you are switching from an older package name, pair again and revoke the old device key.
 
 ## Connect
 
-1. Run the Windows installer in `dist`, or extract the portable ZIP into its own folder and open `LanRemote.exe`. Keep the Web folder beside it.
-2. Select **Set password** on the dashboard. Choose a unique password for LanRemote. Start with Windows defaults to on. Change this under **General**.
-3. On the same network, scan the dashboard QR code or type the displayed address into a browser. For example, use `http://192.168.1.42:7575` with your PC's actual address. Sign in with the LanRemote password.
-4. On Android 8 or later, you can also install the release APK from `dist`. Select a discovered PC or choose **Add by IP** and enter its private IPv4 address and port. Choose **Connect**. The app saves the PC after sign-in.
+1. **Start the host.** On Windows, open LanRemote, set a unique password and enable **Remote access**. For the portable build, extract the ZIP and keep the Web folder beside `LanRemote.exe`. On Mac or Linux, select the network address and display, set a LAN password and choose **Start sharing**.
+2. **Open the viewer.** From another device on the same trusted network, open the host’s full address in a browser. On Android, pick a discovered PC or use **Add computer**. Use your own host address, for example `http://192.168.1.42:7575`.
+3. **Sign in.** Enter your LanRemote password. For a personal device, you can [pair a trusted key](#trusted-devices) for future connections. Away from home, use [Cloudflare Mesh](#optional-cloudflare-mesh-access).
 
-**Use trusted networks only.** The viewer and login use plain HTTP. Anyone able to intercept that traffic could obtain the password or cookie. Keep password protection enabled. Never forward the port to the internet. See [Security](SECURITY.md).
+> [!WARNING]
+> Sign-in uses plain HTTP. Use trusted networks, keep password protection enabled and never forward the host port to the public internet. Read the [security notes](SECURITY.md) before sharing.
+
+<details>
+<summary>See the Windows dashboard and Android viewer setup</summary>
+
+<p>
+  <img src="site/public/dashboard.png" width="67%" alt="Windows dashboard with an example LAN address, QR code and access controls">
+  <img src="site/public/phone.png" width="21%" alt="Android Computers screen with Add computer and nearby PC discovery">
+</p>
+
+The address and QR code in this example are illustrative. Use the address on your own dashboard.
+
+</details>
+
+## Updates
+
+Install 3.1.0 or later once to enable daily GitHub release checks. Choose **About → Check for updates** to check manually. Android puts About in Computers settings. **Ignore** pauses reminders for that version for seven days.
+
+Downloads start only after confirmation. The app checks the file against GitHub’s SHA-256 digest. Stop sharing before replacing files and finish installation with your operating system. For a portable Windows update, extract the new ZIP to a separate folder.
+
+## macOS and Linux
+
+Native AppKit and GTK hosts share one display with one viewer at a time. Keep the app open during sharing. The viewer opens in your default browser. Pair again when upgrading from the Electron preview. See [desktop installation and permissions](docs/DESKTOP.md) for system requirements and platform limits.
 
 ## Trusted devices
 
@@ -51,7 +73,7 @@ Local **Connect** continues to work without VPN software. **Via Mesh** is a sepa
 
 Only the default Cloudflare Mesh IPv4 range is supported. The host reserves that range for Mesh even when another VPN uses overlapping addresses. Pairing over Mesh requires explicit Windows approval. Password-only Mesh access is blocked.
 
-## Controls
+## Windows host controls
 
 - **Dashboard** turns access on or off and disconnects individual viewers.
 - **Security** changes the password, signs out every device and manages input, clipboard and file permissions separately. Turn off all three for watching only.
@@ -61,7 +83,7 @@ Only the default Cloudflare Mesh IPv4 range is supported. The host reserves that
 
 ## Mobile controls and sound
 
-Use Windows 2.5 and Android 1.5 together. The Windows host serves the viewer and the phone supplies the keyboard. Reconnect after updating both.
+The Windows host serves the viewer and the phone supplies the keyboard. Reconnect after updating either app.
 
 - **Show controls** by tapping the center of the top edge in portrait or the center of the right edge in landscape. The toolbar, edge handle and rotation control fade when idle. Unpin the toolbar to allow it to hide.
 - **Scroll** by swiping vertically with one finger. Trackpad mode scrolls at the cursor, direct mode scrolls under your finger. Hold for half a second before dragging. Tap the fps or Data Saver control to adjust speed or restore pointer-only swipes. Two-finger scrolling works in either mode.
@@ -82,6 +104,10 @@ Tap to click and tap with two fingers to right-click. Move two fingers together 
 The Android **More** menu lets you edit or forget a PC and send Wake-on-LAN after a successful connection supplies the adapter details. Waking requires a compatible PC and network. **Settings** controls theme, discovery, screen timeout, default port and clearing saved sign-ins.
 
 If a PC is missing, check discovery, Windows Firewall and Wi-Fi guest isolation. Try adding the Wi-Fi or Ethernet address manually. The default viewer port is TCP 7575 and discovery uses UDP 47575. WebRTC also needs direct connectivity between the devices.
+
+## Feedback and contributions
+
+[Search existing issues](https://github.com/rupom365/LanRemote/issues) or [report a bug](https://github.com/rupom365/LanRemote/issues/new). Include the app version, host and viewer platforms, connection type and steps to reproduce the problem. Remove passwords, device codes, IP addresses and QR codes from public reports.
 
 ## Development and credit
 
