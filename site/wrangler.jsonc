@@ -4,5 +4,6 @@
   "workers_dev": false,
   "preview_urls": false,
   "routes": [{ "pattern": "remotelan.rupom.dev/*", "zone_name": "rupom.dev" }],
-  "assets": { "directory": "./public" }
+  "main": "worker.mjs",
+  "assets": { "binding": "ASSETS", "directory": "./public" }
 }

@@ -26,6 +26,7 @@
 <a href="#pair">Trust a personal device</a>
 <a href="#controls">Touch, typing and audio</a>
 <a href="#finish">Disconnect or stop sharing</a>
+<a href="#updates">Update LanRemote</a>
 <a href="#help">If it won’t connect</a><a href="/#downloads">Downloads ↓</a></aside>
 <article>
 <section id="choose"><h2>Choose a connection</h2>
@@ -33,7 +34,7 @@
 <p>On the same home network, you can connect without an account or VPN. For mobile data or another network, follow the <a href="/mesh">Cloudflare Mesh guide</a>.</p>
 <p class="warning">Use a trusted network. Local sign-in uses unencrypted HTTP. Keep the host behind your firewall and never forward its port to the internet.</p></section>
 <section id="host"><h2>Set up the computer</h2>
-<p><a href="/#downloads">Download the host for your system</a>. While GitHub access is private, sign in with an authorized account. Check the <a href="/security#downloads">download precautions</a> before installing.</p>
+<p><a href="/#downloads">Download the host for your system</a>. Check the <a href="/security#downloads">download precautions</a> before installing.</p>
 <h3>Windows</h3><ol><li>Use x64 on 64-bit Windows or x86 on 32-bit Windows. For a portable copy, extract the ZIP and keep the Web folder next to LanRemote.exe.</li>
 <li>Launch LanRemote. Choose <strong>Set password</strong>, use a unique password and keep <strong>Require a password</strong> on under Security.</li>
 <li>On the Dashboard turn on <strong>Remote access</strong>. Select your Wi-Fi or Ethernet address. If Windows prompts for firewall access, limit it to the trusted network.</li></ol>
@@ -61,6 +62,9 @@
 <details><summary>Hear the computer</summary><p>Tap the speaker and check the viewer’s media volume. Play sound through the host’s default output. On Windows Mesh enable <strong>PC sound</strong> before connecting. On Mac or Linux enable computer audio before starting the share.</p></details></section>
 <section id="finish"><h2>Disconnect or stop sharing</h2>
 <p>Sign out in the viewer when finished. On Windows, disconnect individual viewers on the Dashboard or turn off <strong>Remote access</strong> to stop hosting. Closing the window leaves the tray host running. On Mac and Linux select <strong>Stop sharing</strong>.</p><p>Signing out preserves trusted devices. <a href="/security#lost">Revoke an approval</a> if you no longer control the device.</p></section>
+<section id="updates"><h2>Update LanRemote</h2>
+<p>Install 3.1 or later once to enable in-app updates. Open <strong>About → Check for updates</strong>. On Android, open the sliders on Computers, then About LanRemote. The desktop panel and Android Computers screen check GitHub daily when idle. Ignore pauses reminders for that version for seven days. Manual checks still work.</p>
+<p>Choose Download to verify the package. End remote sessions before installing. On Windows, open setup or extract the portable ZIP separately. Android checks the APK signer before opening the system installer. If Android asks for installation permission, allow only the app you trust. On Mac or Linux, quit LanRemote and use the downloaded package to replace it.</p></section>
 <section id="help"><h2>If it won’t connect</h2>
 <p>Check that the host is awake, sharing is on and both devices are on the same trusted network. Guest Wi-Fi can isolate devices. Try the current IP and port manually. Check the firewall’s app rule without disabling the firewall.</p><p>If the login page works but the screen stays blank, check that the host has screen capture permission and that WebRTC traffic can pass over UDP. For remote connections see <a href="/mesh#fix">Mesh troubleshooting</a>.</p></section>
 <div class="next"><a href="/mesh">Set up Cloudflare Mesh →</a><a href="#top">Top ↑</a></div>

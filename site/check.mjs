@@ -20,7 +20,19 @@ const cases = [
   [{}, []]
 ]
 for(const [signals,expected] of cases) assert.deepEqual(detect(signals),expected)
-const urls=Object.values(platforms).flatMap(p=>p.builds.map(([name])=>link(name)))
-assert.equal(new Set(urls).size,14)
-for(const url of urls) assert.match(url,/^https:\/\/github\.com\/rupom365\/LanRemote\/releases\/download\/v3\.0\.0\/LanRemote-3\.0\.0-/)
-console.log('Passed',cases.length,'device cases and',urls.length,'release links.')
+const {metadata,manifest}=await import('./worker.mjs')
+const files=Object.values(platforms).flatMap(p=>p.builds.map(([name])=>name))
+assert.equal(new Set(files).size,14)
+for (const version of ['3.0.0','3.10.1','12.20.987']) {
+  const assets=files.map(f=>({name:'LanRemote-'+version+'-'+f,state:'uploaded',size:12345}))
+  const checksums=assets.map(a=>'a'.repeat(64)+'  '+a.name).join('\n')
+  const release={tag_name:'v'+version,draft:false,prerelease:false,assets:[...assets,{name:'SHA256SUMS.txt',state:'uploaded',size:555}]}
+  assert.equal(metadata(release).version,version)
+  assert.equal(manifest(checksums).version,version)
+  assert.throws(()=>metadata({...release,prerelease:true}))
+  assert.throws(()=>metadata({...release,assets}))
+  assert.throws(()=>metadata({...release,tag_name:'v'+version+'-beta.2'}))
+  assert.throws(()=>manifest(checksums.slice(12)))
+  for(const f of files)assert.equal(link(f,version),'https://github.com/rupom365/LanRemote/releases/download/v'+version+'/LanRemote-'+version+'-'+f)
+}
+console.log('Verified 16 device cases, release filtering, checksum fallback and 14 download links at three versions.')

@@ -1,15 +1,14 @@
-export const link = file => 'https://github.com/rupom365/LanRemote/releases/download/v3.0.0/LanRemote-3.0.0-'+file
 export const platforms = {
   windows:{name:'Windows',note:'Installer or portable ZIP. Unsigned builds.',builds:[
-    ['windows-x64-setup.exe','x64 installer','465 KB'],['windows-x86-setup.exe','x86 installer','438 KB'],
-    ['windows-x64.zip','x64 portable','576 KB'],['windows-x86.zip','x86 portable','536 KB']]},
+    ['windows-x64-setup.exe','x64 installer'],['windows-x86-setup.exe','x86 installer'],
+    ['windows-x64.zip','x64 portable'],['windows-x86.zip','x86 portable']]},
   mac:{name:'macOS',note:'macOS 13 or later. Ad hoc signed, without Apple notarization.',builds:[
-    ['mac-arm64.dmg','Apple Silicon','1.19 MB'],['mac-x64.dmg','Intel','1.22 MB']]},
+    ['mac-arm64.dmg','Apple Silicon'],['mac-x64.dmg','Intel']]},
   linux:{name:'Linux',note:'x64 only. Requires GTK 3, Python and GStreamer, including for AppImage.',builds:[
-    ['linux-amd64.deb','Debian / Ubuntu','276 KB'],['linux-x86_64.rpm','Fedora','315 KB'],['linux-x86_64.AppImage','AppImage','1.22 MB']]},
+    ['linux-amd64.deb','Debian / Ubuntu'],['linux-x86_64.rpm','Fedora'],['linux-x86_64.AppImage','AppImage']]},
   android:{name:'Android',note:'Android 8 or later. Use the signed universal APK for any supported phone.',builds:[
-    ['android-universal.apk','Universal APK','1.68 MB'],['android-arm64-v8a.apk','arm64-v8a','1.68 MB'],
-    ['android-armeabi-v7a.apk','armeabi-v7a','1.68 MB'],['android-x86_64.apk','x86_64','1.68 MB'],['android-x86.apk','x86','1.68 MB']]}
+    ['android-universal.apk','Universal APK'],['android-arm64-v8a.apk','arm64-v8a'],
+    ['android-armeabi-v7a.apk','armeabi-v7a'],['android-x86_64.apk','x86_64'],['android-x86.apk','x86']]}
 }
 
 // Prefer the universal APK and avoid guessing a Mac processor from a masked user agent.
@@ -35,4 +34,17 @@ export function detect({ua='',platform='',touch=0,architecture='',bitness='',wow
     return ['linux']
   }
   return []
+}
+
+export const repo='https://github.com/rupom365/LanRemote'
+export const latest=repo+'/releases/latest'
+export const packages=Object.values(platforms).flatMap(p=>p.builds.map(([file])=>file))
+export const stable=v=>typeof v==='string' && /^[0-9]{1,6}[.][0-9]{1,6}[.][0-9]{1,6}$/.test(v)
+export function link(file,version) {
+  if (!stable(version) || !packages.includes(file)) return latest
+  return repo+'/releases/download/v'+version+'/LanRemote-'+version+'-'+file
+}
+export function size(bytes) {
+  if (!Number.isSafeInteger(bytes) || bytes<=0) return ''
+  return bytes<1000000 ? Math.round(bytes/1000)+' KB' : (bytes/1000000).toFixed(2)+' MB'
 }

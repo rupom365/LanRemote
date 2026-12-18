@@ -46,6 +46,7 @@ jobs:
       - name: Test native GTK streaming
         if: runner.os == 'Linux'
         run: |
+          /usr/bin/python3 test/test_updates.py
           /usr/bin/python3 -m venv --system-site-packages build/venv
           build/venv/bin/pip install playwright
           pulseaudio --start --exit-idle-time=-1
