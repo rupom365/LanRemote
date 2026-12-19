@@ -199,10 +199,10 @@ void registerCommonRoutes(http::Server& srv, bool isDirect, const bool& test,
         auto outputs = available();
         std::string shareUrl;
         if (isDirect) {
-            shareUrl = "http://" + r.get_header_value("Host");
+            shareUrl = (r.secure ? "https://" : "http://") + r.get_header_value("Host");
         } else if (auto ifaces = listDirectInterfaces(); !ifaces.empty()) {
             std::lock_guard lock(mutex);
-            if (directCfg.enabled) shareUrl = directBaseURL(ifaces.front().address, directCfg.port);
+            if (directCfg.enabled) shareUrl = directBaseURL(ifaces.front().address, directCfg.port, directCfg.httpsFor(ifaces.front().address));
         }
         std::lock_guard lock(mutex);
         payload.set("name", deviceName())

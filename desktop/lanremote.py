@@ -65,7 +65,7 @@ class Window(Gtk.Window):
         self.host = host
         self.form = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         host.add(self.form)
-        self.form.add(label("Choose a trusted network. Sign-in uses HTTP.", "dim-label"))
+        self.form.add(label("Use a trusted network. Leave the Mesh password blank for paired access only.", "dim-label"))
         self.address = Gtk.ComboBoxText()
         self.address.connect("changed", self.network)
         self.form.add(self.address)
@@ -74,6 +74,16 @@ class Window(Gtk.Window):
         self.form.add(button("Refresh addresses and displays", self.refresh))
         self.password = Gtk.Entry(visibility=False, placeholder_text="LAN password · 12 characters minimum")
         self.form.add(self.password)
+        self.transports = {}
+        protocols = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
+        for name in ("LAN", "Mesh"):
+            menu = Gtk.ComboBoxText()
+            for mode in ("HTTP", "HTTPS", "HTTPS (replace CA)"):
+                menu.append_text(f"{name} · {mode}")
+            menu.set_active(int((config / (name + ".https")).exists()))
+            self.transports[name] = menu
+            protocols.add(menu)
+        self.form.add(protocols)
         self.control = Gtk.CheckButton(label="Allow mouse and keyboard")
         self.audio = Gtk.CheckButton(label="Share computer audio")
         self.form.add(self.control)
@@ -86,6 +96,12 @@ class Window(Gtk.Window):
         self.url = label("")
         self.url.set_selectable(True)
         self.live.add(self.url)
+        self.ca = label("")
+        self.ca.set_selectable(True)
+        self.live.add(self.ca)
+        self.export_ca = button("Show public CA certificate", lambda: Gtk.show_uri_on_window(
+            self, (config / "trusted-v2-public").as_uri(), Gdk.CURRENT_TIME))
+        self.live.add(self.export_ca)
         self.status = label("")
         self.live.add(self.status)
         self.live.add(button("Stop sharing", self.stop, "destructive-action"))
@@ -148,26 +164,34 @@ class Window(Gtk.Window):
 
     def network(self, *_):
         ip = self.address.get_active_id()
-        self.password.set_visible(bool(ip) and lib.lr_network(ip.encode()) == 1)
+        self.password.set_placeholder_text("Optional Mesh password · blank for paired only" if ip and lib.lr_network(ip.encode()) == 2 else "LAN password · 12 characters minimum")
 
     def view(self):
-        address = self.remote.get_text().strip().removeprefix("http://").rstrip("/")
+        scheme = "https" if self.remote.get_text().strip().startswith("https://") else "http"
+        address = self.remote.get_text().strip().removeprefix(scheme + "://").rstrip("/")
         ip, _, port = address.partition(":")
         if not lib.lr_network(ip.encode()) or (port and not (port.isascii() and port.isdigit() and len(port)<=5 and 0<int(port)<65536)):
             return self.notice.set_text("Enter a private IPv4 address and optional port.")
-        Gtk.show_uri_on_window(self, f"http://{ip}:{port or '7575'}", Gdk.CURRENT_TIME)
+        Gtk.show_uri_on_window(self, f"{scheme}://{ip}:{port or '7575'}", Gdk.CURRENT_TIME)
 
     def start(self):
         ip = self.address.get_active_id()
         secret = self.password.get_text()
         if not ip or self.monitor.get_active()<0:
             return self.notice.set_text("Select a private address and a display.")
-        if lib.lr_network(ip.encode())==1 and len(secret)<12:
-            return self.notice.set_text("Use at least 12 characters for LAN access.")
+        if (lib.lr_network(ip.encode())==1 or secret) and len(secret)<12:
+            return self.notice.set_text("Use at least 12 characters for password access.")
         self.notice.set_text("")
         self.form.set_sensitive(False)
         self.busy = True
         try:
+            transport = self.transports["Mesh" if lib.lr_network(ip.encode()) == 2 else "LAN"]
+            for name, menu in self.transports.items():
+                preference = config / (name + ".https")
+                if menu.get_active() > 0:
+                    preference.touch(exist_ok=True)
+                else:
+                    preference.unlink(missing_ok=True)
             self.capture = Capture(lib, self.stop)
             mon = self.monitors[self.monitor.get_active()]
             sound, control = self.audio.get_active(), self.control.get_active()
@@ -180,8 +204,10 @@ class Window(Gtk.Window):
                 if wayland:
                     if not select.select([self.helper.stdout], [], [], 90)[0] or self.helper.stdout.readline()!=b"ready\n":
                         raise RuntimeError("Control permission unavailable. Retry in view-only mode.")
-            if not self.capture or not lib.lr_start(os.fsencode(root/"web"), ip.encode(), secret.encode(), keys, w, h, control, sound):
+            if not self.capture or not lib.lr_start(os.fsencode(root/"web"), ip.encode(), secret.encode(), keys, w, h, control, sound, transport.get_active()):
                 raise RuntimeError("Could not listen on that address. Check port 7575.")
+            if transport.get_active() == 2:
+                transport.set_active(1)
             self.password.set_text("")
         except Exception as exc:
             self.stop(str(exc))
@@ -241,6 +267,10 @@ class Window(Gtk.Window):
         self.form.set_visible(not s["running"])
         self.live.set_visible(s["running"])
         self.url.set_text(s.get("url",""))
+        fingerprint = s.get("fingerprint", "")
+        self.ca.set_visible(bool(fingerprint))
+        self.export_ca.set_visible(bool(fingerprint))
+        self.ca.set_text("CA SHA-256\n" + fingerprint[:32] + "\n" + fingerprint[32:])
         self.status.set_text("Connected from "+s["viewer"] if "viewer" in s else
                              "Compare with "+s["peer"]+"   ·   "+s["code"] if "code" in s else
                              "Choose Pair with PC within two minutes." if s["pairing"] else "Waiting for a viewer")

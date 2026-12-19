@@ -2,6 +2,8 @@
 #include "SmallContainers.h"
 #include <winsock2.h>
 #include <atomic>
+#include <memory>
+#include "lr_https.h"
 #include <condition_variable>
 #include <cstdint>
 #include <functional>
@@ -45,6 +47,8 @@ TransferPacer& globalTransferPacer();
 
 using Fields = tv::FlatMap<std::string, std::string>;
 struct Request {
+    bool secure = false;
+    const lr_identity* tlsIdentity = nullptr;
     std::string method, path, segment, body, remote_addr, local_addr;
     int remote_port{};
     uint64_t contentLength{};
@@ -74,6 +78,7 @@ public:
     using Handler = std::function<void(const Request&, Response&)>;
     using StreamHandler = std::function<void(const Request&, Response&, const ContentReader&)>;
     using PreRoute = std::function<HandlerResponse(const Request&, Response&)>;
+    std::function<std::shared_ptr<lr_identity>(std::string_view)> tls;
     Server();
     ~Server();
     bool wsaOk() const { return wsaOk_; }

@@ -175,7 +175,7 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           repo="repos/$GITHUB_REPOSITORY"
           notes=$(cat <<EOF
-          Install this release manually to enable daily update prompts and **About → Check for updates**. Ignore pauses reminders for that version for seven days.
+          Enable **Allow password sign-in** for first-time Mesh viewers or keep paired-only access. Hosts can now enable HTTPS on LAN and Mesh. Follow the certificate setup in the README before connecting.
 
           ## Choose your download
 
@@ -186,7 +186,7 @@ jobs:
 
           [Installation and Mesh pairing](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/README.md) · [Mac and Linux requirements and feature limits](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/DESKTOP.md) · [Changelog](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md)
 
-          Use trusted networks only. Sign-in uses HTTP. Android APKs are release-signed. Windows and Linux packages are unsigned. Mac apps are ad hoc signed and have no Apple notarization. Verify downloads with SHA256SUMS.txt.
+          Use trusted networks only. HTTP is the default until you enable HTTPS. Android APKs are release-signed. Windows and Linux packages are unsigned. Mac apps are ad hoc signed and have no Apple notarization. Verify downloads with SHA256SUMS.txt.
           EOF
           )
           if ! gh api "$repo/releases/tags/$TAG" > release.json; then

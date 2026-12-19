@@ -2,8 +2,10 @@ package dev.rupom.lanremote.net
 
 import android.net.Uri
 
-/** Address of a LanRemote host on the local network (plain HTTP). */
-data class Endpoint(val host: String, val port: Int) {
+/** Address of a LanRemote host on the local network. */
+data class Endpoint(val host: String, val port: Int, val https: Boolean = false) {
+    private val scheme get() = if (https) "https" else "http"
+    private val defaultPort get() = if (https) 443 else 80
 
     /** Host as it must appear inside a URL (IPv6 literals are bracketed). */
     private val urlHost: String
@@ -11,25 +13,25 @@ data class Endpoint(val host: String, val port: Int) {
 
     /**
      * The exact `Host` header value HTTP clients send for this endpoint: the port is
-     * omitted only when it is the HTTP default (80).
+     * omitted only when it is the scheme default.
      */
-    val hostHeader: String get() = if (port == 80) urlHost else "$urlHost:$port"
+    val hostHeader: String get() = if (port == defaultPort) urlHost else "$urlHost:$port"
 
-    /** Value for the `Origin` header: must equal `"http://" + Host header` for /api/auth. */
-    val origin: String get() = "http://$hostHeader"
+    /** Value for the `Origin` header: must equal the scheme and Host header for /api/auth. */
+    val origin: String get() = "$scheme://$hostHeader"
 
-    val baseUrl: String get() = "http://$urlHost:$port"
+    val baseUrl: String get() = "$scheme://$urlHost:$port"
 
     /** `host:port` for display. */
-    val display: String get() = "$urlHost:$port"
+    val display: String get() = if (https) baseUrl else "$urlHost:$port"
 
     fun url(path: String): String = baseUrl + path
 
     /** True if [uri] points at this endpoint (same scheme, host and port). */
     fun matches(uri: Uri): Boolean {
-        if (!uri.scheme.equals("http", ignoreCase = true)) return false
+        if (!uri.scheme.equals(scheme, ignoreCase = true)) return false
         val uriHost = uri.host?.trim('[', ']') ?: return false
-        val uriPort = if (uri.port == -1) 80 else uri.port
+        val uriPort = if (uri.port == -1) defaultPort else uri.port
         return uriPort == port && uriHost.equals(host.trim('[', ']'), ignoreCase = true)
     }
 
@@ -47,8 +49,9 @@ data class Endpoint(val host: String, val port: Int) {
          */
         fun parse(input: String, fallbackPort: Int): Endpoint? {
             var text = input.trim().lowercase()
-            if ("://" in text && !text.startsWith("http://")) return null
-            text = text.removePrefix("http://")
+            val https = text.startsWith("https://")
+            if (!https && "://" in text && !text.startsWith("http://")) return null
+            text = text.substringAfter("://")
             text = text.substringBefore('/').substringBefore('?').substringBefore('#')
             if (text.isEmpty()) return null
 
@@ -72,7 +75,7 @@ data class Endpoint(val host: String, val port: Int) {
             if (port !in 1..65535) return null
             val valid = if (':' in host) IPV6.matches(host) else HOST_NAME.matches(host)
             if (!valid) return null
-            return Endpoint(host, port)
+            return Endpoint(host, port, https)
         }
     }
 }

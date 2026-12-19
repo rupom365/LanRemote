@@ -7,6 +7,7 @@
 #include <iphlpapi.h>
 #include <windows.h>
 #include <bcrypt.h>
+#include <wincrypt.h>
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -190,6 +191,10 @@ bool isMeshIP(std::string_view ip) {
     return parseIPv4(std::string(ip), parts) && parts[0] == 100 && parts[1] >= 96 && parts[1] <= 111;
 }
 
+bool DirectConfig::httpsFor(std::string_view address) const {
+    return isMeshIP(address) ? meshHttps : lanHttps;
+}
+
 bool isPrivatePeerAddress(std::string_view ipIn) {
     std::string ip = toLower(std::string(ipIn));
     if (auto pct = ip.find('%'); pct != std::string::npos) ip.resize(pct);
@@ -208,6 +213,38 @@ bool isPrivatePeerAddress(std::string_view ipIn) {
     return false;
 }
 
+static auto emptyIdentity() {
+    return std::shared_ptr<lr_identity>(new lr_identity{}, [](lr_identity* id) {
+        SecureZeroMemory(id, sizeof(*id));
+        delete id;
+    });
+}
+bool issueCertificate(DirectConfig& cfg, bool test) {
+    auto id = emptyIdentity();
+    std::vector<unsigned char> ips;
+    auto append = [&](const std::string& ip) {
+        IN_ADDR a{};
+        if (InetPtonA(AF_INET, ip.c_str(), &a) == 1) {
+            auto p = reinterpret_cast<const unsigned char*>(&a);
+            ips.insert(ips.end(), p, p + 4);
+        }
+    };
+    if (test) append("127.0.0.1");
+    else for (const auto& a : listDirectInterfaces()) {
+        if (isPrivatePeerAddress(a.address)) append(a.address);
+    }
+    if (!lr_issue(id.get(), ips.data(), int(ips.size()/4))) return false;
+    if (!test) {
+        DATA_BLOB input{sizeof(lr_identity), reinterpret_cast<BYTE*>(id.get())}, blob{};
+        if (!CryptProtectData(&input, L"LanRemote HTTPS", nullptr, nullptr, nullptr,
+                              CRYPTPROTECT_UI_FORBIDDEN, &blob)) return false;
+        cfg.sealed = toHex(blob.pbData, blob.cbData);
+        LocalFree(blob.pbData);
+    }
+    cfg.identity = std::move(id);
+    return true;
+}
+
 DirectConfig loadDirectConfig() {
     DirectConfig cfg;
     auto doc = settings::read();
@@ -220,6 +257,24 @@ DirectConfig loadDirectConfig() {
     cfg.requirePassword = sub.boolean("requirePassword", true);
     cfg.passwordSalt = sub.str("passwordSalt");
     cfg.passwordHash = sub.str("passwordHash");
+    const bool legacyHttps = sub.boolean("https", false);
+    cfg.lanHttps = sub.boolean("lanHttps", legacyHttps);
+    cfg.meshHttps = sub.boolean("meshHttps", legacyHttps);
+    cfg.sealed = sub.str("sealedCertificate");
+    std::vector<uint8_t> bytes;
+    if (fromHex(cfg.sealed, bytes)) {
+        DATA_BLOB input{DWORD(bytes.size()), bytes.data()}, blob{};
+        if (CryptUnprotectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &blob)) {
+            if (blob.cbData == sizeof(lr_identity)) {
+                auto id = emptyIdentity();
+                memcpy(id.get(), blob.pbData, sizeof(*id));
+                if (id->ca_len > 0 && id->ca_len <= 1024) cfg.identity = std::move(id);
+            }
+            SecureZeroMemory(blob.pbData, blob.cbData);
+            LocalFree(blob.pbData);
+        }
+    }
+    cfg.meshPassword = sub.boolean("meshPassword", false);
     cfg.meshEnabled = sub.boolean("meshEnabled", false);
     cfg.meshAudio = sub.boolean("meshAudio", false);
     cfg.meshInput = sub.boolean("meshInput", false);
@@ -241,7 +296,11 @@ bool saveDirectConfig(const DirectConfig& cfg, std::string* err) {
            .set("requirePassword", cfg.requirePassword)
            .set("passwordSalt", cfg.passwordSalt)
            .set("passwordHash", cfg.passwordHash)
+           .set("sealedCertificate", cfg.sealed)
            .set("lanOnly", cfg.lanOnly)
+           .set("https", cfg.anyHttps())
+           .set("lanHttps", cfg.lanHttps).set("meshHttps", cfg.meshHttps)
+           .set("meshPassword", cfg.meshPassword)
            .set("meshEnabled", cfg.meshEnabled)
            .set("meshAudio", cfg.meshAudio)
            .set("meshInput", cfg.meshInput)
@@ -338,17 +397,21 @@ std::string resolveDirectHostIP(const std::string& hostHeader, const std::string
     return active.front().address;
 }
 
-std::string directBaseURL(const std::string& ip, uint16_t port) {
-    return "http://" + ip + ":" + std::to_string(port);
+std::string directBaseURL(const std::string& ip, uint16_t port, bool https) {
+    return (https ? "https://" : "http://") + ip + ":" + std::to_string(port);
 }
 
 void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::string& error) {
     auto ifaces = listDirectInterfaces();
+    if (cfg.identity) payload.set("fingerprint", toHex(cfg.identity->fingerprint, 32));
     payload.set("enabled", cfg.enabled)
            .set("port", cfg.port)
            .set("requirePassword", cfg.requirePassword)
            .set("passwordSet", cfg.passwordSet())
            .set("lanOnly", cfg.lanOnly)
+           .set("https", cfg.anyHttps())
+           .set("lanHttps", cfg.lanHttps).set("meshHttps", cfg.meshHttps)
+           .set("meshPassword", cfg.meshPassword)
            .set("meshEnabled", cfg.meshEnabled)
            .set("meshAudio", cfg.meshAudio)
            .set("meshInput", cfg.meshInput)
@@ -362,7 +425,7 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
     auto addresses = payload.addArr("addresses");
     auto urls = payload.addArr("urls");
     for (const auto& iface : ifaces) {
-        auto url = directBaseURL(iface.address, cfg.port);
+        auto url = directBaseURL(iface.address, cfg.port, cfg.httpsFor(iface.address));
         addresses.pushObj()
             .set("interface", iface.name)
             .set("address", iface.address)

@@ -3,6 +3,7 @@
 #include "Json.h"
 #include "DeviceTrust.h"
 #include <memory>
+#include "lr_https.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,11 +25,19 @@ struct DirectConfig {
     uint16_t port = kDefaultPort;
     // Credential generation for invalidating in-flight password checks. Never a cookie.
     std::shared_ptr<DeviceTrust> trust = std::make_shared<DeviceTrust>();
+    std::shared_ptr<lr_identity> identity;
+    std::string sealed;
     std::string token;
     bool requirePassword = true;
     std::string passwordSalt; // hex
     std::string passwordHash; // hex PBKDF2-HMAC-SHA256
-    bool meshEnabled = false;
+    bool meshEnabled = false, meshPassword = false;
+    bool lanHttps = false, meshHttps = false;
+    bool anyHttps() const { return lanHttps || meshHttps; }
+    bool httpsFor(std::string_view address) const;
+    bool encryptionChanged(const DirectConfig& other) const {
+        return lanHttps != other.lanHttps || meshHttps != other.meshHttps;
+    }
     bool meshAudio = false, meshInput = false, meshClipboard = false, meshFiles = false;
     bool inputFor(bool mesh) const { return allowInput && (!mesh || meshInput); }
     bool clipboardFor(bool mesh) const { return allowClipboard && (!mesh || meshClipboard); }
@@ -63,12 +72,13 @@ bool verifyDirectPassword(const DirectConfig& cfg, std::string_view password);
 bool isMeshIP(std::string_view ip);
 bool isPrivatePeerAddress(std::string_view ip);
 
+bool issueCertificate(DirectConfig& cfg, bool test);
 DirectConfig loadDirectConfig();
 bool saveDirectConfig(const DirectConfig& cfg, std::string* err = nullptr);
 
 std::vector<DirectInterface> listDirectInterfaces();
 std::string resolveDirectHostIP(const std::string& hostHeader, const std::string& clientIP);
-std::string directBaseURL(const std::string& ip, uint16_t port);
+std::string directBaseURL(const std::string& ip, uint16_t port, bool https = false);
 void writeDirectStatus(MutJsonVal out, const DirectConfig& cfg, const std::string& error);
 MutJsonDoc directStatusDoc(const DirectConfig& cfg, const std::string& error);
 

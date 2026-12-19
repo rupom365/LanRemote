@@ -34,6 +34,7 @@ data class HelloInfo(
     val authenticated: Boolean,
     val lan: List<LanInterface>,
     val deviceTrust: Boolean = false,
+    val meshPassword: Boolean = false,
 )
 
 sealed interface HelloResult {
@@ -104,7 +105,7 @@ object HostApi {
                     connection.requestMethod = "POST"
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", "application/json")
-                    // The host rejects the login unless Origin == "http://" + Host header.
+                    // The host rejects the login unless Origin matches the scheme and Host header.
                     connection.setRequestProperty("Origin", endpoint.origin)
                     connection.outputStream.use { it.write(payload) }
 
@@ -180,7 +181,7 @@ object HostApi {
         // NO_PROXY: LAN hosts must always be contacted directly, never through a proxy.
         val url = URL(endpoint.url(path))
         val connection = if (endpoint.isMesh()) {
-            if (path != "/api/trust") throw IOException("Mesh requires device sign-in")
+            if (path !in setOf("/api/trust", "/api/hello", "/api/auth")) throw IOException("Unexpected Mesh path")
             val vpn = LanNetworks.meshNetwork(endpoint) ?: throw IOException("Mesh VPN unavailable")
             vpn.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection
         } else {
@@ -253,6 +254,7 @@ object HostApi {
                 passwordSet = json.optBoolean("passwordSet", true),
                 authenticated = json.optBoolean("authenticated", false),
                 lan = lan,
+                meshPassword = json.optBoolean("meshPassword"),
                 deviceTrust = json.optBoolean("deviceTrust"),
             ),
         )

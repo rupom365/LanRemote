@@ -266,6 +266,57 @@ class HTTPContract(unittest.TestCase):
                 self.assertEqual(self.request(path, 'POST', h)[0], 403)
         with Wire(self.port) as c:
             c.send('GET / HTTP/1.1\r\n\r\n'); self.assertEqual(c.response()[0], 403)
+    def test_independent_https(self):
+        p = unused_port()
+        cfg = self.direct(p, https=True)
+        self.assertTrue(cfg["lanHttps"] and cfg["meshHttps"])
+        mixed = self.direct(p, lanHttps=False)
+        self.assertFalse(mixed["lanHttps"])
+        self.assertTrue(mixed["meshHttps"])
+        self.assertEqual(mixed["fingerprint"], cfg["fingerprint"])
+        hello = self.request('/api/hello', port=p)
+        self.assertFalse(json.loads(hello[2])["https"])
+        mixed = self.direct(p, lanHttps=True, meshHttps=False)
+        self.assertTrue(mixed["lanHttps"])
+        self.assertFalse(mixed["meshHttps"])
+        self.assertEqual(mixed["fingerprint"], cfg["fingerprint"])
+        self.assertFalse(self.direct(p, lanHttps=False)["meshHttps"])
+
+    def test_https(self):
+        import hashlib, http.client, ssl
+        p = unused_port()
+        cfg = self.direct(p, lanHttps=True, meshHttps=False, requirePassword=True, password='fixture password')
+        self.assertNotIn('sealedCertificate', cfg)
+        ca = self.request('/lanremote-ca.crt')[2]
+        self.assertEqual(hashlib.sha256(ca).hexdigest(), cfg['fingerprint'])
+        context = ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca))
+        def connect(ctx):
+            conn = http.client.HTTPSConnection('127.0.0.1', p, context=ctx, timeout=4)
+            self.addCleanup(conn.close)
+            conn.connect()
+            return conn
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            connect(ssl.create_default_context())
+        conn = connect(context)
+        conn.request('GET', '/api/hello')
+        self.assertTrue(json.loads(conn.getresponse().read())['https'])
+        for scheme, expected in [('http',403), ('https',200)]:
+            conn.request('POST','/api/auth', '{"password":"fixture password"}',
+                         {'Origin':f'{scheme}://127.0.0.1:{p}', 'Content-Type':'application/json'})
+            res = conn.getresponse()
+            self.assertEqual(res.status,expected,res.read())
+            if expected == 200:
+                self.assertIn('; Secure',res.getheader('set-cookie'))
+        conn.close()
+        with self.assertRaises((ConnectionError, EOFError, OSError, http.client.HTTPException)):
+            plain = http.client.HTTPConnection('127.0.0.1', p, timeout=3)
+            self.addCleanup(plain.close)
+            plain.request('GET', '/api/hello')
+            plain.getresponse()
+        self.direct(p, renewCertificate=True)
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            connect(context)
+
     def test_direct_bootstrap_cookie_and_auth(self):
         p, token = self.enable(); origin = f'http://127.0.0.1:{p}'
         r = self.request('/?token='+token+'&other=value', port=p)

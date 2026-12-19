@@ -30,12 +30,12 @@ Linux packages rely on system libraries. The download size excludes dependencies
 4. For key-based sign-in, select **Pair device** on the host, then **Pair with PC** on the viewer. Compare all three groups of the code before approving on the host. Select **Connect after approval** on the viewer. The host must approve within two minutes. Sign out first if a viewer is already connected.
 5. Choose **Stop sharing** to disconnect, close the listener and clear sessions. Trusted public keys remain until revoked. Revoking a device stops sharing.
 
-For Mesh, connect both devices to your existing Cloudflare One team. Choose the host's actual Mesh address in the 100.96.0.0/12 range. Confirm the selected adapter belongs to Cloudflare. The Mac interface name alone cannot identify a VPN provider. Use a dedicated device policy. A new Mesh client must pair even if it was trusted on LAN. Password login is blocked on Mesh.
+For Mesh, connect both devices to your existing Cloudflare One team. Choose the host's actual Mesh address in the 100.96.0.0/12 range. Confirm the selected adapter belongs to Cloudflare. The Mac interface name alone cannot identify a VPN provider. Use a dedicated device policy. Leave the password blank for paired-only Mesh access. Entering a password of at least 12 characters enables Mesh password sign-in for this sharing session. LAN and Mesh key approvals remain separate.
 
 ## Platform limits
 
 - One selected address, one screen, and one viewer at a time. Hosting requires an open desktop app. Capture is limited to 30 fps. Stop and restart sharing to change permissions.
-- Login and signaling use plain HTTP. Use trusted private networks only. Do not expose the service publicly. WebRTC needs a direct media path. There is no relay.
+- Login and signaling default to HTTP. Choose HTTPS before starting sharing and follow [certificate installation](../README.md#https-on-lan-and-mesh). Use trusted private networks only. Do not expose the service publicly. WebRTC needs a direct media path. There is no relay.
 - Wayland control uses relative motion. Use trackpad mode and verify pointer position before clicking. Compositor support varies. X11 text entry depends on the active keyboard layout.
 - Computer audio uses the default output on Linux. Mac audio depends on operating system support and consent. Turn off audio if unavailable.
 - No clipboard synchronization, file transfer, Wake-on-LAN, virtual displays, unattended startup, or live quality changes on Mac and Linux hosts.

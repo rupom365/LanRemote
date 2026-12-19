@@ -27,7 +27,7 @@ Windows and Linux packages are unsigned. Mac builds are ad hoc signed and do not
 3. **Sign in.** Enter your LanRemote password. For a personal device, you can [pair a trusted key](#trusted-devices) for future connections. Away from home, use [Cloudflare Mesh](#optional-cloudflare-mesh-access).
 
 > [!WARNING]
-> Sign-in uses plain HTTP. Use trusted networks, keep password protection enabled and never forward the host port to the public internet. Read the [security notes](SECURITY.md) before sharing.
+> HTTP is the default. Enable [HTTPS](#https-on-lan-and-mesh) to protect the viewer, password, cookies and files. Use trusted networks, keep password protection enabled and never forward the host port to the public internet. Read the [security notes](SECURITY.md) before sharing.
 
 <details>
 <summary>See the Windows dashboard and Android viewer setup</summary>
@@ -60,18 +60,26 @@ Native AppKit and GTK hosts share one display with one viewer at a time. Keep th
 
 Use **Revoke** beside a device in Security to end its key-based sessions and require the password again. **Sign out all** ends sessions but leaves device approvals in place. If you lose a device with a saved password, revoke its trust and change the password.
 
+## HTTPS on LAN and Mesh
+
+1. Connect the host to every network you intend to use. On Windows, disconnect viewers and open **Network → Encryption**. Set **Require HTTPS on LAN** and **Require HTTPS on Mesh** independently. Both addresses use the same port. Each address accepts only its selected protocol. On macOS or Linux choose HTTP or HTTPS separately in the LAN and Mesh menus before sharing one address at a time.
+2. On Windows choose **Export** beside **Public CA certificate**, then **Copy full** for the SHA-256 fingerprint. On Mac or Linux choose **Show public CA certificate** and select the file named for the shared IP. Transfer only the public `.crt` through a trusted channel. Verify its full SHA-256 against the host before installation. Use `Get-FileHash .\lanremote-ca.crt -Algorithm SHA256` on Windows or `shasum -a 256 FILE.crt` on macOS.
+3. Install on each viewer. On Android search Settings for **Install a certificate → CA certificate**. On a computer use the current user's trusted root store or your browser's certificate manager. A root can affect other apps. Only install a certificate from your own verified PC. The host needs no viewer certificate.
+4. Use the complete `https://IP:7575` address shown by the host. Edit only the Android addresses you changed. For example, LAN can use `http://192.168.1.42:7575` while Mesh uses `https://100.96.0.25:7575`. Browser pairings belong to an origin, so pair again after changing schemes. Never bypass a certificate warning or fall back to HTTP on an untrusted network.
+5. Certificates cover the IPs present at issuance on Windows, or one selected IP on Mac and Linux. Replace after 180 days or when an address changes. Remove the old CA from viewers and verify and install the replacement. Remove unused roots when you stop using the host.
+
 ## Optional Cloudflare Mesh access
 
-Local **Connect** continues to work without VPN software. **Via Mesh** is a separate Android connection that uses the saved PC's trusted key. There is no automatic fallback. No public hostname, Internet-facing listener or forwarded port is needed.
+Local **Connect** continues to work without VPN software. **Via Mesh** is a separate Android connection that can use a trusted key or a host-enabled password. There is no automatic fallback. No public hostname, Internet-facing listener or forwarded port is needed.
 
 1. Local pairing is optional. Keep password protection on. Disconnect viewers before granting permissions.
 2. Enroll [Cloudflare One on Windows](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/download/) and [Cloudflare One Agent on Android](https://play.google.com/store/apps/details?id=com.cloudflare.cloudflareoneagent) in the same team.
 3. Follow [Cloudflare's device-to-device guide](https://developers.cloudflare.com/mesh/guides/connect-client-devices/). Use a dedicated profile for the intended participants. Enable Traffic and DNS, unique device IPs and inbound device connectivity. Route the default Mesh pool 100.96.0.0/12 through Cloudflare. Include mode can keep other IP traffic outside the tunnel. DNS-only mode and an exclusion covering 100.64.0.0/10 prevent Mesh connections. Restrict access to the intended devices in Cloudflare. Do not make organization-wide changes for a single pair of devices.
-4. In Windows **Cloudflare Mesh**, enable Mesh. For an existing trusted phone, enable its device grant. For a new phone or browser, click **Pair device**. Open the displayed Mesh URL in a browser or enter it as the primary address in Android. Select **Pair with PC** and compare the code on both screens. A person at the PC must choose **Review > Approve** within two minutes, then the viewer can connect. This grants both local and Mesh trust to the public key. A different browser profile or origin requires its own pairing. Input, audio, clipboard and transfers start off. Security permissions also apply. Turning off Mesh ends remote sessions. Turning off a device's Mesh grant preserves its local trust.
+4. In Windows **Cloudflare Mesh**, enable Mesh. For immediate access without pairing, turn on **Allow password sign-in** and enter the PC password in the viewer. Use a strong unique password. This does not trust the device. To pair instead, disconnect viewers first. For an existing trusted phone, enable its device grant. For a new phone or browser, click **Pair device**. Open the displayed Mesh URL in a browser or enter it as the primary address in Android. Select **Pair with PC** and compare the code on both screens. A person at the PC must choose **Review > Approve** within two minutes, then the viewer can connect. This grants both local and Mesh trust to the public key. A different browser profile or origin requires its own pairing. Input, audio, clipboard and transfers start off. Security permissions also apply. Turning off Mesh ends remote sessions. Turning off a device's Mesh grant preserves its local trust.
 5. Copy the PC Mesh address. On Android open the saved PC's **More > Edit**, keep the original local address, enter the optional Mesh address and save. Tap **Via Mesh** when both Cloudflare clients are connected. Use **Connect** for local access. The online indicator checks the local address.
 6. Test from mobile data with Wi-Fi off. Confirm a Mesh session appears on the Windows dashboard. Stop the VPN and verify the viewer closes. If the PC has no Mesh address, verify both clients have unique IPs in the supported range and that Windows sees a Cloudflare or WARP adapter. WebRTC requires UDP as well as the host's TCP port.
 
-Only the default Cloudflare Mesh IPv4 range is supported. The host reserves that range for Mesh even when another VPN uses overlapping addresses. Pairing over Mesh requires explicit Windows approval. Password-only Mesh access is blocked.
+Only the default Cloudflare Mesh IPv4 range is supported. The host reserves that range for Mesh even when another VPN uses overlapping addresses. Pairing over Mesh requires explicit Windows approval. Password sign-in is off by default. While enabled, anyone who can reach the host through Mesh and knows the password can connect, including a viewer whose key was revoked. Disable it to end current Mesh sessions and restore paired-only access.
 
 ## Windows host controls
 

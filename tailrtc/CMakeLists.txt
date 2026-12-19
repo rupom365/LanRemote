@@ -62,6 +62,7 @@ endif()
 
 set(TAILRTC_SOURCES
     src/slab.c
+    src/https.c
     src/sdp.c
     src/sdp_answer.c
     src/ice_stun.c

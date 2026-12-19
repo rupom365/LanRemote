@@ -335,7 +335,14 @@ export function initOverlay({
     showConnection((mesh ? 'Pair with ' : 'Sign in to ') + location.hostname, true);
     api('/api/hello').then(info => {
       $('pairDevice').hidden = !info.deviceTrust || /LanRemoteAndroid/.test(navigator.userAgent);
-      if (!$('authForm').hidden && info.name) $('connectionTitle').textContent = (mesh ? 'Pair with ' : 'Sign in to ') + info.name;
+      const canSignIn = !mesh || info.meshPassword === true;
+      document.body.classList.toggle('mesh-login', !canSignIn);
+      $('password').required = canSignIn;
+      $('password').disabled = !canSignIn;
+      if (mesh) $('meshHint').textContent = canSignIn
+        ? 'Sign in once with the PC password or pair for future access.' + (location.protocol === 'https:' ? '' : ' HTTP inside Mesh. Use only on a trusted network.')
+        : 'Pair with the host, or ask the host to enable password sign-in for Mesh.';
+      if (!$('authForm').hidden && info.name) $('connectionTitle').textContent = (!canSignIn ? 'Pair with ' : 'Sign in to ') + info.name;
     }).catch(() => {});
     $('reconnect').hidden = true;
     $('authForm').hidden = false;

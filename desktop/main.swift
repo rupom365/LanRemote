@@ -18,10 +18,12 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
     try? JSONSerialization.jsonObject(with:Data(String(cString:pointer).utf8))
 }
 @MainActor final class Panel:NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let window = NSWindow(contentRect:NSRect(x:0,y:0,width:560,height:635),
+    let window = NSWindow(contentRect:NSRect(x:0,y:0,width:560,height:700),
                           styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
     let host = column(), form = column(), live = column(), client = column()
     let address = NSPopUpButton(), screens = NSPopUpButton(), devices = NSPopUpButton()
+    let lanTransport = NSPopUpButton(), meshTransport = NSPopUpButton(), ca = text("")
+    var exportCA:NSButton!
     let password = NSSecureTextField(), remote = NSTextField()
     let input = NSButton(checkboxWithTitle:"Allow mouse and keyboard",target:nil,action:nil)
     let sound = NSButton(checkboxWithTitle:"Share computer audio",target:nil,action:nil)
@@ -70,7 +72,7 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         add(box,client)
         add(host,form)
         form.addArrangedSubview(text("Share your screen",23,bold:true))
-        add(form,text("Select a trusted network. Sign-in uses HTTP. Mesh requires an approved device."))
+        add(form,text("Use a trusted network. Leave the Mesh password blank for paired access only."))
         address.target = self
         address.action = #selector(network)
         add(form,address)
@@ -78,6 +80,14 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         form.addArrangedSubview(button("Refresh networks and displays",#selector(refresh)))
         password.placeholderString = "LAN password · at least 12 characters"
         add(form,password)
+        let protocols = NSStackView(views:[lanTransport, meshTransport])
+        protocols.orientation = .horizontal
+        protocols.distribution = .fillEqually
+        for (name,menu) in [("LAN",lanTransport),("Mesh",meshTransport)] {
+            menu.addItems(withTitles:[name+" · HTTP",name+" · HTTPS",name+" · HTTPS (replace CA)"])
+            menu.selectItem(at:UserDefaults.standard.bool(forKey:name+"HTTPS") ? 1 : 0)
+        }
+        add(form,protocols)
         form.addArrangedSubview(input)
         form.addArrangedSubview(sound)
         start = button("Start sharing",#selector(begin))
@@ -86,6 +96,10 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         add(host,live)
         url.isSelectable = true
         add(live,url)
+        ca.isSelectable=true
+        add(live,ca)
+        exportCA=button("Show public CA certificate",#selector(showCA))
+        live.addArrangedSubview(exportCA)
         add(live,status)
         live.addArrangedSubview(button("Stop sharing",#selector(stop)))
         pair = button("Pair device",#selector(pairDevice))
@@ -155,15 +169,18 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         }
         network()
     }
-    @objc func network(){password.isHidden = lr_network(address.selectedItem?.representedObject as? String ?? "") != 1}
+    @objc func showCA(){ NSWorkspace.shared.open(URL(fileURLWithPath:keys.path+"-public")) }
+    @objc func network(){password.placeholderString = lr_network(address.selectedItem?.representedObject as? String ?? "") == 2 ? "Optional Mesh password" : "LAN password · at least 12 characters"}
     @objc func viewer(){
         var value = remote.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
+        let scheme = value.hasPrefix("https://") ? "https" : "http"
+        if scheme == "https" {value.removeFirst(8)}
         if value.hasPrefix("http://"){value.removeFirst(7)}
         if value.hasSuffix("/"){value.removeLast()}
         let parts = value.components(separatedBy:":")
         guard parts.count<=2, let ip=parts.first,lr_network(ip)>0,
               let port=UInt16(parts.count==2 ? parts[1] : "7575"),port>0,
-              let link=URL(string:"http://\(ip):\(port)") else {
+              let link=URL(string:"\(scheme)://\(ip):\(port)") else {
             notice.stringValue="Enter a private IPv4 address and optional port.";return
         }
         NSWorkspace.shared.open(link)
@@ -174,7 +191,11 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
             notice.stringValue="Refresh and choose a display and private address.";return
         }
         let secret=password.stringValue, control=input.state == .on, audio=sound.state == .on
-        guard lr_network(ip)==2 || secret.count>=12 else {notice.stringValue="Use at least 12 characters.";return}
+        let transport = lr_network(ip) == 2 ? meshTransport : lanTransport
+        let tls=Int32(transport.indexOfSelectedItem)
+        UserDefaults.standard.set(lanTransport.indexOfSelectedItem > 0,forKey:"LANHTTPS")
+        UserDefaults.standard.set(meshTransport.indexOfSelectedItem > 0,forKey:"MeshHTTPS")
+        guard (lr_network(ip)==2 && secret.isEmpty) || secret.count>=12 else {notice.stringValue="Use at least 12 characters.";return}
         if control && !AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) {
             notice.stringValue="Allow Accessibility for LanRemote or use view only.";return
         }
@@ -199,9 +220,10 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
                     helper=process;sink=pipe.fileHandleForWriting
                 }
                 guard lr_start(files.appendingPathComponent("web").path,ip,secret,keys.path,
-                    Int32(display.width),Int32(display.height),control ? 1:0,audio ? 1:0)==1 else {
+                    Int32(display.width),Int32(display.height),control ? 1:0,audio ? 1:0,tls)==1 else {
                     stop();notice.stringValue="Unable to listen on port 7575.";return
                 }
+                if tls==2 {transport.selectItem(at:1)}
                 password.stringValue="";notice.stringValue="";poll()
             } catch {
                 cap.stop();stop();notice.stringValue="Check Screen Recording access. "+error.localizedDescription
@@ -239,6 +261,10 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         if state["lost"] as? Bool == true {stop();notice.stringValue="Network address changed.";return}
         let active=state["running"] as? Bool == true, pairing=state["pairing"] as? Bool == true
         live.isHidden = !active;form.isHidden=active
+        let hash=state["fingerprint"] as? String
+        ca.isHidden=hash==nil
+        exportCA.isHidden=hash==nil
+        ca.stringValue=hash.map { "CA SHA-256\n"+String($0.prefix(32))+"\n"+String($0.suffix(32)) } ?? ""
         url.stringValue=state["url"] as? String ?? ""
         pending=state["code"] as? String ?? ""
         status.stringValue=pairing ? "Choose Pair with PC within two minutes." : "Waiting for a viewer"

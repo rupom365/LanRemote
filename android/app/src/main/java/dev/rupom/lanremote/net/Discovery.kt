@@ -27,8 +27,9 @@ data class DiscoveredHost(
     val version: String?,
     val deviceType: String?,
     val passwordRequired: Boolean,
+    val https: Boolean = false,
 ) {
-    val endpoint: Endpoint get() = Endpoint(host, port)
+    val endpoint: Endpoint get() = Endpoint(host, port, https)
     val displayName: String get() = name.ifBlank { host }
     val isLaptop: Boolean get() = deviceType.equals("laptop", ignoreCase = true)
 }
@@ -134,6 +135,7 @@ object Discovery {
                 port = port,
                 version = json.optStringOrNull("version"),
                 deviceType = json.optStringOrNull("deviceType"),
+                https = json.optBoolean("https"),
                 passwordRequired = json.optBoolean("passwordRequired", false),
             )
         } catch (_: JSONException) {

@@ -1,6 +1,8 @@
 #include "host.h"
 #include "auth.h"
 #include "tailhttp.h"
+#include "lr_https.h"
+#include <sys/stat.h>
 #include "tailrtc.h"
 #include "TailOpus.h"
 #include "Json.h"
@@ -62,7 +64,9 @@ struct Record {
 };
 struct Host {
     string ip,adapter,passwordHash,web,store,sessionID,owner,pending,pendingIP;
-    bool mesh=false,input=false,sound=false,running=false;
+    lr_identity identity{};
+    bool https=false;
+    bool meshPassword=false,mesh=false,input=false,sound=false,running=false;
     int width=0,height=0;
     Time deadline{},firstFrameBy{};
     std::map<string,Record> cookies,nonces,rates;
@@ -156,7 +160,7 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
     };
     auto origin=header("Origin"),authority=h.ip+":7575";
     if(!h.running || lr_network(peer.c_str())!=(h.mesh?2:1) || header("Host")!=authority ||
-        ((!get||!origin.empty()) && origin!="http://"+authority))return error();
+        ((!get||!origin.empty()) && origin!=(h.https?"https://":"http://")+authority))return error();
     if(get && path.rfind("/api/",0)!=0){
         string root=h.web;
         lock.unlock();
@@ -186,7 +190,7 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
         out.set("platform","linux");
 #endif
         out.set("service","lanremote").set("version",LR_VERSION).set("name",name).set("deviceType","desktop")
-            .set("passwordRequired",true).set("passwordSet",true).set("authenticated",authorized).set("deviceTrust",true);
+            .set("https",h.https).set("meshPassword",h.meshPassword).set("passwordRequired",true).set("passwordSet",true).set("authenticated",authorized).set("deviceTrust",true);
         out.addArr("lan");
         if(path=="/api/status"){
             out.set("screenRecording",true).set("virtualDisplays",false).set("meshAudio",h.sound);
@@ -205,7 +209,7 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
         if(!rate.attempts)rate.until=now+60s;
         if(++rate.attempts>20)return error(429);
         if(path=="/api/auth"){
-            if(h.mesh || !tailhttp_const_time_eq(auth::digest(body["password"].str()).c_str(),h.passwordHash.c_str()))
+            if((h.mesh && !h.meshPassword) || !tailhttp_const_time_eq(auth::digest(body["password"].str()).c_str(),h.passwordHash.c_str()))
                 return error(401,"Incorrect password");
         }else{
             auto key=body["key"].str();
@@ -231,7 +235,7 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
         if(h.cookies.size()>=128)return error(429);
         string id=auth::randomID();
         h.cookies[id]={now+12h,peer};
-        return send("Set-Cookie: tr_direct="+id+"; Path=/; HttpOnly; SameSite=Strict\r\n");
+        return send("Set-Cookie: tr_direct="+id+(h.https?"; Secure":"")+"; Path=/; HttpOnly; SameSite=Strict\r\n");
     }
     if(!authorized)return error(401);
     bool own=h.rtc && h.owner==cookie;
@@ -272,14 +276,45 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
 }
 }
 
+// Write once via a private temporary file. Never put a private key in the export directory.
+static bool saveFile(string path,const void *bytes,size_t size){
+    string tmp=path+".XXXXXX";
+    int fd=mkstemp(tmp.data());
+    if(fd<0)return false;
+    bool ok=write(fd,bytes,size)==(ssize_t)size;
+    if(close(fd)==0 && ok && rename(tmp.c_str(),path.c_str())==0)return true;
+    unlink(tmp.c_str());
+    return false;
+}
+static bool certificate(const string &ip, const string &store,bool renew,lr_identity &id){
+    in_addr addr{};
+    if(inet_pton(AF_INET,ip.c_str(),&addr)!=1)return false;
+    auto path=store+"-"+ip+".key";
+    int fd=renew?-1:open(path.c_str(),O_RDONLY|O_NOFOLLOW);
+    if(fd>=0){
+        struct stat st{};
+        bool ok=fstat(fd,&st)==0 && S_ISREG(st.st_mode) && st.st_uid==geteuid() &&
+            !(st.st_mode&077) && st.st_size==sizeof(id) && read(fd,&id,sizeof(id))==sizeof(id);
+        close(fd);
+        if(!ok || id.ca_len<=0 || id.ca_len>1024)return false;
+    }else if((!renew && errno!=ENOENT) || !lr_issue(&id,(unsigned char*)&addr,1) ||
+             !saveFile(path,&id,sizeof(id)))return false;
+    string folder=store+"-public";
+    if(mkdir(folder.c_str(),0700)!=0 && errno!=EEXIST)return false;
+    return saveFile(folder+"/LanRemote-"+ip+".crt",id.ca,id.ca_len);
+}
 int lr_start(const char *web,const char *ip,const char *password,const char *keys,
-             int width,int height,int input,int audio){
+             int width,int height,int input,int audio,int tls){
     std::lock_guard lock(h.mutex);
     auto local=adapters();
-    if(h.server || !local.count(ip) || (lr_network(ip)==1 && strlen(password)<12))return 0;
+    if(h.server || !local.count(ip) || ((lr_network(ip)==1 || *password) && strlen(password)<12))return 0;
     h.web=web;h.ip=ip;h.adapter=local[ip];h.store=keys;h.mesh=lr_network(ip)==2;
+    h.https=tls!=0;
+    if(h.https && !certificate(ip,keys,tls==2,h.identity))return 0;
+    h.meshPassword=h.mesh && *password;
     h.passwordHash=auth::digest(password);h.width=width;h.height=height;h.input=input;h.sound=audio;
     tailhttp_config_t config{};
+    if(h.https)config.userdata=&h.identity;
     config.bind_addr=ip;config.port=7575;config.on_request=handle;
     h.server=tailhttp_create(&config);
     if(!h.server||tailhttp_start(h.server)!=0){
@@ -309,7 +344,8 @@ const char *lr_state(const char *keys){
     auto o=d.root();
     o.set("running",h.running).set("pairing",h.deadline!=Time{})
         .set("lost",h.running && adapters()[h.ip]!=h.adapter);
-    if(h.running)o.set("url","http://"+h.ip+":7575");
+    if(h.running)o.set("url",(h.https?"https://":"http://")+h.ip+":7575");
+    if(h.running && h.https)o.set("fingerprint",auth::hex(h.identity.fingerprint,32));
     if(h.rtc)o.set("viewer",h.cookies.at(h.owner).ip);
     if(!h.pending.empty())o.set("code",auth::fingerprint(h.pending)).set("peer",h.pendingIP);
     auto list=o.addArr("devices");

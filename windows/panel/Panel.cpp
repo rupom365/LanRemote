@@ -43,7 +43,7 @@ struct Device { std::string id; std::wstring owner; int width = 0, height = 0, f
 struct Screen { std::wstring name; int width = 0, height = 0, hz = 0; bool primary = false, isVirtual = false; };
 struct Trusted { std::string id; std::wstring name; bool mesh = false; };
 struct Direct {
-    bool meshEnabled = false, meshAudio = false, meshInput = false, meshClipboard = false, meshFiles = false;
+    bool meshPassword = false, lanHttps = false, meshHttps = false, meshEnabled = false, meshAudio = false, meshInput = false, meshClipboard = false, meshFiles = false;
     bool pairingMesh = false;
     int pairSeconds = 0;
     Trusted pending;
@@ -51,7 +51,7 @@ struct Direct {
     bool enabled = false, requirePassword = true, passwordSet = false, lanOnly = true, discoverable = true;
     bool allowInput = true, allowClipboard = true, allowFiles = true;
     int port = DirectConfig::kDefaultPort;
-    std::wstring error;
+    std::wstring error, fingerprint;
     std::vector<Address> addresses;
 };
 struct Model {
@@ -301,6 +301,9 @@ std::wstring errorOf(const Reply& r, const wchar_t* fallback) {
 
 Direct readDirect(JsonVal d) {
     Direct o;
+    o.meshPassword = d.boolean("meshPassword", false);
+    o.lanHttps = d.boolean("lanHttps", d.boolean("https", false));
+    o.meshHttps = d.boolean("meshHttps", d.boolean("https", false));
     o.meshEnabled = d.boolean("meshEnabled", false);
     o.meshAudio = d.boolean("meshAudio", false);
     o.meshInput = d.boolean("meshInput", false);
@@ -322,6 +325,7 @@ Direct readDirect(JsonVal d) {
     o.allowClipboard = d.boolean("allowClipboard", true);
     o.allowFiles = d.boolean("allowFiles", true);
     o.error = i18n::toWide(d.str("error"));
+    o.fingerprint = i18n::toWide(d.str("fingerprint"));
     d["addresses"].forEachArray([&](JsonVal a) {
         std::wstring label = i18n::toWide(a.str("label"));
         if (auto dot = label.find(L" \u00B7 "); dot != std::wstring::npos) label.resize(dot);
@@ -922,7 +926,7 @@ void pageMesh() {
     auto& d = m.direct;
     const bool ready = d.requirePassword && d.passwordSet && d.enabled;
     const bool idle = m.devices.empty();
-    heading(L"Cloudflare Mesh", L"Remote access for paired phones and browsers.");
+    heading(L"Cloudflare Mesh", L"Control remote access for phones and browsers.");
     auto adapter = std::find_if(d.addresses.begin(), d.addresses.end(), [](const Address& a) {
         return a.label.starts_with(L"Cloudflare Mesh");
     });
@@ -930,8 +934,16 @@ void pageMesh() {
     rows({
         toggleRow(L"mesh.on", 0xE753, L"Allow Mesh connections",
             !ready ? L"Enable access and require a password in Security first." :
-            d.meshEnabled ? L"Turn off to end all Mesh sessions immediately." : L"Only devices you approve below can connect remotely.",
+            d.meshEnabled ? L"Turn off to end all Mesh sessions immediately." : L"Allow connections through Cloudflare One.",
             d.meshEnabled, [&d] { setFlag("meshEnabled", d.meshEnabled, !d.meshEnabled); }, d.meshEnabled || (ready && idle)),
+        toggleRow(L"mesh.password", 0xE72E, L"Allow password sign-in",
+            d.meshPassword ? L"Turning this off ends current Mesh sessions." : L"Let unpaired Mesh viewers use the PC password.",
+            d.meshPassword, [&d] {
+                if (d.meshPassword) setFlag("meshPassword", d.meshPassword, false);
+                else confirm(L"Allow Mesh password sign-in?",
+                    L"Anyone on Mesh who can reach this PC and knows your password can connect, even with a revoked key. Use a strong unique password and HTTPS.",
+                    L"Allow", false, [&d] { setFlag("meshPassword", d.meshPassword, true); });
+            }, d.meshPassword || (d.meshEnabled && idle)),
         adapter == d.addresses.end() ?
             buttonRow(L"mesh.help", 0xE968, L"Connect Cloudflare One", L"Enroll the PC and phone in the same team. Use the default Mesh range.",
                 L"Setup guide", Btn::Normal, [] {
@@ -1004,6 +1016,35 @@ void pageNetwork() {
                        : buttonRow(L"n.fw", 0xEA18, L"Windows Firewall", L"Other devices may be blocked until you allow LanRemote.", elevatedBusy ? L"Waiting\u2026" : L"Allow access",
                                    Btn::Primary, allowFirewall, !elevatedBusy),
     });
+    section(L"Encryption");
+    rows({
+        toggleRow(L"n.lanHttps", 0xE72E, L"Require HTTPS on LAN",
+            d.lanHttps ? L"Use the HTTPS address on Wi-Fi and Ethernet." : L"Local connections use unencrypted HTTP.",
+            d.lanHttps, [&d] { setFlag("lanHttps", d.lanHttps, !d.lanHttps); }, m.devices.empty()),
+        toggleRow(L"n.meshHttps", 0xE72E, L"Require HTTPS on Mesh",
+            d.meshHttps ? L"Use the HTTPS address through Cloudflare One." : L"Mesh connections use HTTP inside the tunnel.",
+            d.meshHttps, [&d] { setFlag("meshHttps", d.meshHttps, !d.meshHttps); }, m.devices.empty())
+    });
+    if (d.lanHttps || d.meshHttps) {
+        rows({
+            buttonRow(L"n.cert", 0xE896, L"Public CA certificate", L"Transfer this file privately. Verify SHA-256 before installation.",
+                L"Export", Btn::Normal, [] {
+                    auto url = L"http://127.0.0.1:" + std::to_wstring(kLocalControlPort) + L"/lanremote-ca.crt";
+                    ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                }, !d.fingerprint.empty()),
+            buttonRow(L"n.fingerprint", 0xE8C8, L"SHA-256 fingerprint", d.fingerprint.substr(0, 16) + L" ...",
+                L"Copy full", Btn::Normal, [hash=d.fingerprint] { copyText(hash, L"Fingerprint copied"); }, !d.fingerprint.empty()),
+            buttonRow(L"n.renew", 0xE72C, L"Replace certificate", L"Renew after 180 days or when a PC address changes.",
+                L"Replace", Btn::Normal, [] {
+                    confirm(L"Replace certificate?", L"Remove the previous CA from viewers and install the new one to reconnect.",
+                        L"Replace", true, [] {
+                            auto doc = MutJsonDoc::object();
+                            doc.root().set("renewCertificate", true);
+                            postDirect(doc);
+                        });
+                }, m.devices.empty())
+        });
+    }
     section(L"Network addresses");
     if (d.addresses.empty()) { cardBox(64); text(L"Not connected to a network.", cx + 20, cy, cw - 40, 64, th.muted); cy += 88; return; }
     std::vector<Row> list;
@@ -1152,7 +1193,7 @@ void pageAbout() {
     std::wstring details = L"Version " + version + L"  \u00B7  Windows " + architecture;
     if (!m.version.empty() && m.version != version) details += L"  \u00B7  Host " + m.version;
     Row p; p.icon = 0xEA18; p.title = L"Connections";
-    p.sub = L"Local access works without a VPN. Mesh uses Cloudflare One. Sign-in uses HTTP, so use trusted networks.";
+    p.sub = L"Local access works without a VPN. Mesh uses Cloudflare One. Enable HTTPS in Network to encrypt sign-in.";
     rows({buttonRow(L"a.version", 0xE946, L"LanRemote", details, L"Copy details", Btn::Normal,
                     [details] { copyText(L"LanRemote  " + details, L"App details copied"); }),
           buttonRow(L"a.update", 0xE72C, L"Software updates", L"Checks GitHub daily. Manual checks include ignored versions.",

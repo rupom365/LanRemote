@@ -1,4 +1,5 @@
 #include "DirectNetwork.h"
+#include "HostInternal.h"
 #include <windows.h>
 #include <bcrypt.h>
 #include <array>
@@ -27,6 +28,39 @@ int main() {
     CHECK(!cfg.inputFor(true) && !cfg.clipboardFor(true) && !cfg.filesFor(true));
     auto& trust = *cfg.trust;
     const std::string key(128, 'a'), peer = "100.96.1.8";
+    CHECK(!cfg.meshPassword && !cfg.anyHttps());
+    for (bool lan : {false, true}) for (bool mesh : {false, true}) {
+        cfg.lanHttps = lan;
+        cfg.meshHttps = mesh;
+        CHECK(cfg.httpsFor("192.168.1.42") == lan);
+        CHECK(cfg.httpsFor(peer) == mesh);
+        CHECK(cfg.httpsFor("::ffff:100.96.1.8") == mesh);
+        CHECK(cfg.anyHttps() == (lan || mesh));
+    }
+    cfg.lanHttps = cfg.meshHttps = false;
+    CHECK(directBaseURL(peer,7575,true)=="https://100.96.1.8:7575");
+    CHECK(setDirectPassword(cfg,"test password for Mesh"));
+    cfg.meshEnabled = true;
+    http::Request req;
+    req.remote_addr=peer;
+    req.local_addr="100.96.1.9";
+    req.headers["cookie"]="tr_direct="+trust.issue({},peer);
+    CHECK(!host_detail::isDirectAuthorized(req,cfg));
+    cfg.meshPassword=true;
+    CHECK(host_detail::isDirectAuthorized(req,cfg));
+    CHECK(trust.devices.empty());
+    req.remote_addr="100.96.1.10";
+    CHECK(!host_detail::isDirectAuthorized(req,cfg));
+    req.remote_addr=peer;
+    req.local_addr="192.168.1.2";
+    CHECK(!host_detail::isDirectAuthorized(req,cfg));
+    req.remote_addr="192.168.1.3";
+    CHECK(!host_detail::isDirectAuthorized(req,cfg));
+    req.local_addr="100.96.1.9";
+    req.remote_addr=peer;
+    req.headers["cookie"]="tr_direct="+trust.issue({});
+    CHECK(!host_detail::isDirectAuthorized(req,cfg));
+    cfg.meshPassword=false;
     trust.devices.push_back({key,"phone","Test phone"});
     std::string error, cookie;
     auto query = [&](bool pair, const std::string& from) {

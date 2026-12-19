@@ -1,5 +1,11 @@
 # Changelog
 
+## v3.2.0
+
+- Added optional password access for new Mesh viewers. Permanent device trust still requires separate approval.
+- Added independent HTTPS settings for LAN and Mesh, with public CA export, fingerprint verification and certificate replacement.
+- Android supports HTTPS addresses in discovery, saved computers and alternate Mesh routes.
+
 ## v3.1.0 (2026-12-18)
 
 - Windows, Android, macOS and Linux check GitHub for stable updates. Ignore pauses that version for seven days. Manual checks in About bypass the pause.

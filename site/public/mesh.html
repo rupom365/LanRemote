@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cloudflare Mesh setup · LanRemote</title>
-<meta name="description" content="Reach your computer over mobile data or another network. Keep your router ports closed and approve each viewer on the host.">
+<meta name="description" content="Reach your computer over mobile data or another network. Keep router ports closed and choose how viewers sign in on the host.">
 <link rel="canonical" href="https://remotelan.rupom.dev/mesh">
 <link rel="icon" href="/mark.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/guide.css">
@@ -17,7 +17,7 @@
 <a class="github" href="https://github.com/rupom365/LanRemote"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
 <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button></header>
 <div class="wrap"><div class="eyebrow">LanRemote / Guides</div>
-<h1>Cloudflare Mesh setup</h1><p>Reach your computer over mobile data or another network. Keep your router ports closed and approve each viewer on the host.</p></div></div>
+<h1>Cloudflare Mesh setup</h1><p>Reach your computer over mobile data or another network. Keep router ports closed and choose how viewers sign in on the host.</p></div></div>
 <div class="tabs"><div class="wrap" role="navigation" aria-label="Guides"><a href="/guide">User guide</a><a href="/mesh" aria-current="page">Cloudflare Mesh</a><a href="/security">Privacy & security</a></div></div>
 <main class="wrap reading">
 <aside><div class="eyebrow">On this page</div><a href="#before">Before you start</a>
@@ -26,7 +26,7 @@
 <a href="#route">3. Route the Mesh addresses</a>
 <a href="#access">4. Limit inbound access</a>
 <a href="#host">5. Set up the host</a>
-<a href="#pair">6. Pair your viewer</a>
+<a href="#pair">6. Sign in or pair your viewer</a>
 <a href="#test">7. Test away from Wi-Fi</a>
 <a href="#fix">Troubleshooting</a><a href="/#downloads">Downloads ↓</a></aside>
 <article>
@@ -64,8 +64,8 @@
 <p>Under <strong>Remote permissions</strong>, leave control, audio, clipboard and file transfers off until needed. Global Security settings also apply.</p>
 <h3>Mac or Linux</h3><p>In the sharing window choose the Cloudflare adapter’s Mesh IP. Verify the address against the participants list, especially if you use other VPNs. Select the screen and permissions, then <strong>Start sharing</strong>. These hosts listen on one selected address at a time.</p>
 <p class="note">Example only — <code>http://100.96.0.25:7575</code>. Use the host’s actual Mesh IP and port. The website address and the phone’s IP won’t connect you to your desktop.</p></section>
-<section id="pair"><h2>6. Pair your viewer</h2>
-<p>Use the steps below for a new phone or browser. Mesh requires an approved device key. A password alone cannot sign you in remotely.</p>
+<section id="pair"><h2>6. Sign in or pair your viewer</h2>
+<p>Starting in 3.2, a new phone or browser can sign in without pairing on the LAN. On Windows enable <strong>Cloudflare Mesh → Allow password sign-in</strong>. On Mac or Linux enter a password of at least 12 characters before sharing. Use the host’s full address and enter that password on the viewer. This grants a session without adding a trusted device. <a href="/security#https">Set up HTTPS</a> to protect the login.</p><p>For password-free access, follow the pairing steps below. Disable password sign-in to restrict access to approved devices. On Windows this ends active Mesh sessions.</p>
 <ol><li>Open the host’s Mesh address in a browser on the enrolled viewer. On Android, choose <strong>Add computer</strong>, enter the Mesh address as the primary address for remote-only access, save and tap <strong>Connect</strong>. If you saved the Mesh address as a second route, tap <strong>Via Mesh</strong> instead.</li>
 <li>On the host, choose <strong>Pair device</strong> in Cloudflare Mesh on Windows or the active sharing window on Mac and Linux. You have two minutes.</li>
 <li>On the viewer select <strong>Pair with PC</strong>. Compare all three groups of the code with the host. If someone else is helping, compare by a separate trusted call. Cancel if any group differs.</li>

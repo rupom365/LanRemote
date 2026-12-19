@@ -27,8 +27,9 @@ data class Computer(
     /** Wake-on-LAN targets learned from the host; the first entry is the primary adapter. */
     val wakeTargets: List<WakeTarget>,
     val mesh: Endpoint? = null,
+    val https: Boolean = false,
 ) {
-    val endpoint: Endpoint get() = Endpoint(host, port)
+    val endpoint: Endpoint get() = Endpoint(host, port, https)
     val canWake: Boolean get() = wakeTargets.isNotEmpty()
     val primaryMac: String? get() = wakeTargets.firstOrNull()?.mac
     val isLaptop: Boolean get() = deviceType.equals("laptop", ignoreCase = true)
@@ -42,6 +43,7 @@ data class Computer(
         put("customName", customName)
         put("host", host)
         mesh?.let { put("mesh", it.display) }
+        put("https", https)
         put("port", port)
         put("passwordRequired", passwordRequired)
         put("deviceType", deviceType ?: JSONObject.NULL)
@@ -92,6 +94,7 @@ data class Computer(
                 deviceType = json.optStringOrNull("deviceType"),
                 lastConnected = json.optLong("lastConnected", 0L),
                 wakeTargets = targets,
+                https = json.optBoolean("https"),
                 mesh = Endpoint.parse(json.optString("mesh"), port)?.takeIf { it.isMesh() },
             )
         }

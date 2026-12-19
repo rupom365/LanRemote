@@ -60,7 +60,7 @@ bool decode(View input, std::string& out, bool query) {
 }
 bool writeAll(SOCKET socket, View data) {
     while (!data.empty()) {
-        int n = send(socket, data.data(), int(std::min<size_t>(65536, data.size())), 0);
+        int n = lr_tls_write(socket, data.data(), int(std::min<size_t>(65536, data.size())));
         if (n <= 0) return false;
         data.remove_prefix(n);
     }
@@ -85,7 +85,7 @@ struct Input {
             if (rem == 0) rem = 1;
             setRecvTimeout(rem);
         }
-        int n = recv(socket, buffer.data(), int(buffer.size()), 0);
+        int n = lr_tls_read(socket, buffer.data(), int(buffer.size()));
         if (n <= 0) return false;
         pending = View(buffer.data(), n);
         return true;
@@ -466,9 +466,14 @@ void Server::serve(SOCKET s, std::string peer, int port) {
     char address[NI_MAXHOST]{};
     if (getsockname(s, reinterpret_cast<sockaddr*>(&local), &length) ||
         getnameinfo(reinterpret_cast<sockaddr*>(&local), length, address, sizeof(address), nullptr, 0, NI_NUMERICHOST)) return;
+    auto identity = tls ? tls(address) : nullptr;
+    if (identity && !lr_tls_begin(s, identity.get())) return;
+    struct Cleanup { ~Cleanup() { lr_tls_end(); } } cleanup;
     Input input{s, {}, {}};
     for (;;) {
         Request req;
+        req.secure = bool(identity);
+        req.tlsIdentity = identity.get();
         req.remote_addr = peer;
         req.local_addr = address;
         req.remote_port = port;

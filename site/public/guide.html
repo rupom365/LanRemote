@@ -32,7 +32,7 @@
 <section id="choose"><h2>Choose a connection</h2>
 <p>The <strong>host</strong> is the computer you want to control. The <strong>viewer</strong> is the device in your hand. Install LanRemote on the host. On the viewer, use a browser or the Android app.</p>
 <p>On the same home network, you can connect without an account or VPN. For mobile data or another network, follow the <a href="/mesh">Cloudflare Mesh guide</a>.</p>
-<p class="warning">Use a trusted network. Local sign-in uses unencrypted HTTP. Keep the host behind your firewall and never forward its port to the internet.</p></section>
+<p class="warning">Use a trusted network. Local sign-in defaults to HTTP. <a href="/security#https">Enable HTTPS</a> to protect it. Keep the host behind your firewall and never forward its port to the internet.</p></section>
 <section id="host"><h2>Set up the computer</h2>
 <p><a href="/#downloads">Download the host for your system</a>. Check the <a href="/security#downloads">download precautions</a> before installing.</p>
 <h3>Windows</h3><ol><li>Use x64 on 64-bit Windows or x86 on 32-bit Windows. For a portable copy, extract the ZIP and keep the Web folder next to LanRemote.exe.</li>
@@ -44,7 +44,7 @@
 <h3>Linux x64</h3><p>Use the DEB on Ubuntu or Debian, or RPM on Fedora. The AppImage also needs compatible system libraries. Open <strong>Share this desktop</strong>, select a LAN address and monitor, and set a password of at least 12 characters. Choose any optional permissions and press <strong>Start sharing</strong>. On Wayland confirm the screen picker and any separate input request.</p>
 <p class="note">Mac and Linux share one address, one display and one viewer at a time. Keep the app open. Stop and restart sharing to change permissions. The LAN password lasts for that sharing session.</p></section>
 <section id="viewer"><h2>Connect the viewer</h2>
-<h3>From a browser</h3><p>On the second device, enter the full address from the host in the browser address bar, including <code>http://</code> and the port. For example, <code>http://192.168.1.42:7575</code>. On Windows you can also scan the live dashboard QR code. Enter the LanRemote password. The website you’re reading does not connect to your computer.</p>
+<h3>From a browser</h3><p>On the second device, enter the full address from the host in the browser address bar, including <code>https://</code> or <code>http://</code> and the port. For example, <code>http://192.168.1.42:7575</code>. On Windows you can also scan the live dashboard QR code. Enter the LanRemote password. The website you’re reading does not connect to your computer.</p>
 <h3>From Android</h3><p>Install the signed universal APK on Android 8 or later. Open <strong>Computers</strong> and select a discovered Windows PC or tap <strong>Add computer</strong> and enter the host address manually. Use the manual option for Mac or Linux. Choose <strong>Connect</strong> and sign in with the host password.</p>
 <h3>From another Mac or Linux PC</h3><p>Select <strong>Connect to a computer</strong>, enter the host’s address and choose <strong>Open viewer</strong>. Sign in in your default browser.</p></section>
 <section id="pair"><h2>Trust a personal device</h2>

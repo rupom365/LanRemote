@@ -25,6 +25,9 @@
 #define TAILHTTP_MAX_BODY_BYTES   (4 * 1024 * 1024)
 #define TAILHTTP_MAX_CONNS        64
 
+#ifdef LR_HTTPS
+#include "lr_https.h"
+#endif
 struct tailhttp_conn {
     int fd;
     char peer_ip[64];
@@ -260,7 +263,12 @@ static ssize_t send_all(int fd, const void *buf, size_t len) {
     flags = MSG_NOSIGNAL;
 #endif
     while (left > 0) {
+#ifdef LR_HTTPS
+        (void)flags;
+        ssize_t n = lr_tls_write(fd, (const char*)p, left > 16384 ? 16384 : (int)left);
+#else
         ssize_t n = send(fd, p, left, flags);
+#endif
         if (n < 0) {
             if (errno == EINTR) continue;
             return -1;
@@ -281,7 +289,11 @@ static ssize_t recv_more(tailhttp_conn_t *conn, uint8_t *dst, size_t max_len) {
         return (ssize_t)take;
     }
     for (;;) {
+#ifdef LR_HTTPS
+        ssize_t n = lr_tls_read(conn->fd, (char*)dst, max_len);
+#else
         ssize_t n = recv(conn->fd, dst, max_len, 0);
+#endif
         if (n < 0 && errno == EINTR) continue;
         return n;
     }
@@ -310,7 +322,11 @@ static line_status_t conn_fill_line(tailhttp_conn_t *conn, char *line, size_t ca
         }
         conn->rx_pos = 0;
         conn->rx_len = 0;
+#ifdef LR_HTTPS
+        ssize_t n = lr_tls_read(conn->fd, (char*)conn->rx_buf, conn->rx_cap);
+#else
         ssize_t n = recv(conn->fd, conn->rx_buf, conn->rx_cap, 0);
+#endif
         if (n <= 0) {
             if (n < 0 && errno == EINTR) continue;
             return LINE_EOF;
@@ -889,6 +905,10 @@ static void *conn_worker(void *arg) {
     int nodelay = 1;
     setsockopt(conn->fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
 
+#ifdef LR_HTTPS
+    // The native host passes a stable, read-only identity until all workers drain.
+    if (srv->userdata && !lr_tls_begin(conn->fd, srv->userdata)) goto finish;
+#endif
     tailhttp_req_t req;
     parse_status_t ps = parse_request_head(conn, &req);
     if (ps == PARSE_BAD_REQUEST) {
@@ -924,7 +944,10 @@ static void *conn_worker(void *arg) {
         }
         free_req(&req);
     }
-
+#ifdef LR_HTTPS
+    lr_tls_end();
+finish:
+#endif
     close(conn->fd);
     free(conn->rx_buf);
     free(conn);

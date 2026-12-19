@@ -267,7 +267,7 @@ class MainActivity : AppCompatActivity() {
                     if (host.endpoint.isLocal() && store.find(host.host, host.port) == null) {
                         nearby.removeView(hint)
                         card(nearby, Computer(ComputerStore.newId(), host.name, false, host.host,
-                            host.port, host.passwordRequired, host.deviceType, 0, emptyList()), false)
+                            host.port, host.passwordRequired, host.deviceType, 0, emptyList(), https = host.https), false)
                     }
                 }
                 message.text = getString(R.string.hint_none_found)
@@ -304,7 +304,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun edit(pc: Computer?) {
         val name = field("Name (optional)", pc?.name.orEmpty())
-        val address = field("IP or IP:port", pc?.endpoint?.display.orEmpty())
+        val address = field("IP or full HTTPS address", pc?.endpoint?.display.orEmpty())
         val mesh = field("Alternate Mesh IP (optional)", pc?.mesh?.takeUnless { it == pc.endpoint }?.display.orEmpty())
         val form = column(20).apply {
             addView(address)
@@ -344,7 +344,7 @@ class MainActivity : AppCompatActivity() {
             val base = pc?.takeIf { ep == it.endpoint } ?: Computer(pc?.id ?: ComputerStore.newId(),
                 "", false, ep.host, ep.port, true, null, 0, emptyList())
             if (pc?.mesh != remote) pc?.mesh?.let(SessionCookies::clear)
-            store.upsert(base.copy(name = title, customName = title.isNotEmpty(), mesh = remote))
+            store.upsert(base.copy(name = title, customName = title.isNotEmpty(), mesh = remote, https = ep.https))
             prompt.dismiss()
             refresh(settings.autoDiscover)
         }
@@ -356,13 +356,18 @@ class MainActivity : AppCompatActivity() {
             ?: return toast("Connect Cloudflare One with a Mesh IP first.")
         connection = lifecycleScope.launch {
             val login = HostApi.trust(remote, pc.id, false)
-            if (login == null || LanNetworks.meshNetwork(remote) != network) {
+            if (login == null) {
+                val info = (HostApi.hello(remote, 4500) as? HelloResult.Ok)?.info
+                    ?: return@launch toast(if (remote.https) "Check Mesh, the HTTPS address and the PC certificate." else "Check Cloudflare One, the address and Mesh access on the PC.")
+                if (LanNetworks.meshNetwork(remote) != network) return@launch toast("Mesh network changed. Reconnect.")
+                if (info.meshPassword) return@launch signIn(pc, info, remote, network)
                 dialog().setTitle("Connect over Mesh")
-                    .setMessage("Check Cloudflare One and this phone's access on the PC. To pair a new device, open Cloudflare Mesh on Windows and choose Pair device.")
+                    .setMessage("Ask the host to enable password sign-in or start pairing. On Windows, open Cloudflare Mesh and choose Pair device.")
                     .setNegativeButton(R.string.action_cancel, null)
                     .setPositiveButton("Pair with PC") { _, _ -> pairMesh(pc, remote) }.show()
                 return@launch
             }
+            if (LanNetworks.meshNetwork(remote) != network) return@launch toast("Mesh network changed. Reconnect.")
             SessionCookies.install(remote, login.cookies)
             startActivity(Intent(this@MainActivity, ViewerActivity::class.java)
                 .putExtra("id", pc.id).putExtra("mesh", true).putExtra("network", network.networkHandle))
@@ -387,7 +392,7 @@ class MainActivity : AppCompatActivity() {
         if (!ep.isLocal()) return toast("Use a private IPv4 address")
         connection = lifecycleScope.launch {
             val info = (HostApi.hello(ep, 3500, SessionCookies.header(ep)) as? HelloResult.Ok)?.info
-                ?: return@launch toast("Cannot reach LanRemote. Check the IP, port and Wi-Fi.")
+                ?: return@launch toast(if (ep.https) "Check the HTTPS address and the PC certificate in Android settings." else "Cannot reach LanRemote. Check the IP, port and Wi-Fi.")
             when {
                 !info.passwordRequired -> open(pc, info)
                 info.deviceTrust && trusted(pc) -> open(pc, info)
@@ -420,23 +425,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun signIn(pc: Computer, info: HelloInfo) {
+    private fun signIn(pc: Computer, info: HelloInfo, target: Endpoint = pc.endpoint, vpn: android.net.Network? = null) {
         val password = field("PC password")
         password.editText!!.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         password.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
-        val previous = secrets.getPassword(pc.id)
+        val previous = if (vpn == null) secrets.getPassword(pc.id) else null
         password.editText!!.setText(previous)
         val remember = CheckBox(this).apply { text = getString(R.string.switch_remember); isChecked = previous != null }
         val form = column(20).apply {
-            addView(label(pc.endpoint.display))
+            addView(label(target.display))
             addView(password)
-            addView(remember)
-            addView(label("Use only on trusted Wi-Fi. Sign-in uses HTTP.", 13))
+            if (vpn == null) addView(remember)
+            addView(label(when {
+                target.https -> "Connected over HTTPS."
+                vpn != null -> "HTTP inside Mesh. Use only on a trusted network."
+                else -> "Use only on trusted Wi-Fi. Sign-in uses HTTP."
+            }, 13))
         }
         val prompt = dialog().setTitle("Sign in to " + info.name)
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton(getString(R.string.action_cancel), null)
             .apply {
-                if (info.deviceTrust) setNeutralButton("Pair with PC") { _, _ -> pair(pc, info) }
+                if (info.deviceTrust) setNeutralButton("Pair with PC") { _, _ -> if (vpn != null) pairMesh(pc, target) else pair(pc, info) }
             }
             .setPositiveButton(getString(R.string.action_connect), null).show()
         val submit = prompt.getButton(-1)
@@ -449,11 +458,24 @@ class MainActivity : AppCompatActivity() {
             submit.isEnabled = false
             val save = remember.isChecked
             connection = lifecycleScope.launch {
-                val result = HostApi.auth(pc.endpoint, value, save)
+                if (vpn != null && LanNetworks.meshNetwork(target) != vpn) {
+                    prompt.dismiss()
+                    return@launch toast("Mesh network changed. Reconnect.")
+                }
+                val result = HostApi.auth(target, value, save)
                 if (!prompt.isShowing) return@launch
                 if (result !is AuthResult.Ok) submit.isEnabled = true
                 when (result) {
                     is AuthResult.Ok -> {
+                        if (vpn != null) {
+                            prompt.dismiss()
+                            if (LanNetworks.meshNetwork(target) != vpn) return@launch toast("Mesh network changed. Reconnect.")
+                            if (result.setCookies.isEmpty()) return@launch toast("The host did not issue a session.")
+                            SessionCookies.install(target, result.setCookies)
+                            startActivity(Intent(this@MainActivity, ViewerActivity::class.java)
+                                .putExtra("id", pc.id).putExtra("mesh", true).putExtra("network", vpn.networkHandle))
+                            return@launch
+                        }
                         SessionCookies.install(pc.endpoint, result.setCookies)
                         if (!save) secrets.removePassword(pc.id)
                         else if (!secrets.setPassword(pc.id, value)) toast("Could not store password")

@@ -79,7 +79,7 @@ bool isDirectAuthorized(const Req& req, const DirectConfig& cfg) {
     if (mesh && (!cfg.meshEnabled || !cfg.requirePassword || !isMeshIP(req.remote_addr) || !isMeshIP(req.local_addr))) return false;
     if (!cfg.requirePassword) return true;
     const auto* login = cfg.trust->findLogin(directOwner(req));
-    return cfg.passwordSet() && login && (mesh ? login->meshPeer == req.remote_addr : login->meshPeer.empty());
+    return cfg.passwordSet() && login && (mesh ? login->meshPeer == req.remote_addr && (cfg.meshPassword || !login->device.empty()) : login->meshPeer.empty());
 }
 } // namespace host_detail
 using namespace host_detail;
@@ -231,12 +231,19 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
 
     auto applyDirectConfigLocked = [&](const DirectConfig& next, bool persist, std::string* applyErr = nullptr) -> bool {
         // Publish policy and invalidate logins atomically under the host mutex.
+        if (next.anyHttps() && !next.identity) {
+            std::lock_guard lock(mutex);
+            directError = "HTTPS key unavailable. Replace your certificate in Network.";
+            if (applyErr) *applyErr = directError;
+            return false;
+        }
         auto publishConfig = [&] {
-            if (!next.enabled || next.token != directCfg.token || next.requirePassword != directCfg.requirePassword)
+            if (next.identity != directCfg.identity || next.encryptionChanged(directCfg) || !next.enabled || next.token != directCfg.token || next.requirePassword != directCfg.requirePassword)
                 next.trust->resetSessions();
             if (!next.meshEnabled && next.trust->pairingMesh) next.trust->cancel();
-            if (!next.meshEnabled)
-                std::erase_if(next.trust->logins, [](const auto& l) { return !l.meshPeer.empty(); });
+            std::erase_if(next.trust->logins, [&](const auto& l) {
+                return !l.meshPeer.empty() && (!next.meshEnabled || (!next.meshPassword && l.device.empty()));
+            });
             directCfg = next;
             directError.clear();
         };
@@ -267,6 +274,11 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             directError = err;
             return false;
         }
+        // Select the protocol from the socket destination before reading any client data.
+        srv->tls = [&](std::string_view localAddress) {
+            std::lock_guard lock(mutex);
+            return directCfg.httpsFor(localAddress) ? directCfg.identity : nullptr;
+        };
         srv->set_pre_routing_handler([&](const Req& r, Res& res) {
             using HR = http::Server::HandlerResponse;
             DirectConfig cfgCopy;
@@ -274,7 +286,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 std::lock_guard lock(mutex);
                 cfgCopy = directCfg;
             }
-            if (!cfgCopy.enabled) {
+            if (!cfgCopy.enabled || cfgCopy.httpsFor(r.local_addr) != r.secure || (r.secure && r.tlsIdentity != cfgCopy.identity.get())) {
                 replyError(res, "Remote access is turned off on this PC.", 403);
                 return HR::Handled;
             }
@@ -286,11 +298,11 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             const std::string peer = directPeerIP(r);
             if (isMeshIP(peer) || isMeshIP(r.local_addr)) {
                 if (!cfgCopy.meshEnabled || !cfgCopy.requirePassword || !cfgCopy.passwordSet() ||
-                    !isMeshIP(peer) || !isMeshIP(r.local_addr) || r.path == "/api/auth") {
-                    replyError(res, "Mesh requires an approved device and an enabled PC.", 403);
+                    !isMeshIP(peer) || !isMeshIP(r.local_addr) || (r.path == "/api/auth" && !cfgCopy.meshPassword)) {
+                    replyError(res, "Check Mesh access and password sign-in on the PC.", 403);
                     return HR::Handled;
                 }
-                if (r.path == "/api/trust" || r.path == "/api/hello" || r.path == "/api/offer") {
+                if (r.path == "/api/auth" || r.path == "/api/trust" || r.path == "/api/hello" || r.path == "/api/offer") {
                     const auto adapters = listDirectInterfaces();
                     if (std::none_of(adapters.begin(), adapters.end(), [&](const auto& a) {
                         return a.address == r.local_addr && a.label.starts_with("Cloudflare Mesh");
@@ -309,7 +321,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             if (!r.path.starts_with("/api/")) return HR::Unhandled; // sign-in page and static assets
             const bool readOnly = r.method == "GET" || r.method == "HEAD";
             if (!readOnly) {
-                if (!originMatches(r.get_header_value("Origin"), "http://" + host)) {
+                if (!originMatches(r.get_header_value("Origin"), (r.secure ? "https://" : "http://") + host)) {
                     replyError(res, "Open this action from LanRemote.", 403);
                     return HR::Handled;
                 }
@@ -358,10 +370,12 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             }
             auto doc = MutJsonDoc::object();
             doc.root().set("service", "lanremote")
+                      .set("meshPassword", isMeshIP(r.remote_addr) && cfgCopy.meshPassword)
                       .set("name", deviceName())
                       .set("version", appinfo::currentVersion())
                       .set("platform", "windows")
                       .set("deviceType", deviceType())
+                      .set("https", r.secure)
                       .set("passwordRequired", cfgCopy.requirePassword)
                       .set("passwordSet", cfgCopy.passwordSet())
                       .set("mesh", isMeshIP(r.remote_addr))
@@ -385,13 +399,15 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             auto doc = MutJsonDoc::object();
             std::string cookie, error;
             std::lock_guard lock(mutex);
+            if (directCfg.httpsFor(r.local_addr) != r.secure || (r.secure && r.tlsIdentity != directCfg.identity.get()))
+                return replyError(res, "Reconnect to the updated address.", 403);
             if (!directCfg.enabled || !directCfg.requirePassword || !directCfg.passwordSet())
                 return replyError(res, "Set and enable a password on the PC first.", 403);
             const bool mesh = isMeshIP(r.remote_addr);
             if (mesh && !directCfg.meshEnabled) return replyError(res, "Mesh disabled.", 403);
             int result = directCfg.trust->request(body.root(), doc.root(), cookie, error, mesh ? r.remote_addr : "");
             if (result != 200) return replyError(res, error, result);
-            if (!cookie.empty()) res.set_header("Set-Cookie", makeDirectCookie(cookie));
+            if (!cookie.empty()) res.set_header("Set-Cookie", makeDirectCookie(cookie) + (r.secure ? "; Secure" : ""));
             reply(res, doc);
         });
 
@@ -434,11 +450,13 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 std::lock_guard lock(mutex);
                 authFailures.erase(peer);
                 // The password or session secret may have changed while we were hashing.
-                if (directCfg.token != cfgCopy.token || !directCfg.requirePassword || !directCfg.enabled)
+                if (directCfg.httpsFor(r.local_addr) != r.secure || (r.secure && r.tlsIdentity != directCfg.identity.get()) ||
+                    (isMeshIP(peer) && (!directCfg.meshEnabled || !directCfg.meshPassword)) ||
+                    directCfg.token != cfgCopy.token || !directCfg.requirePassword || !directCfg.enabled)
                     return replyAuthError(res, "Settings changed. Please retry.", 401);
-                const auto cookie = directCfg.trust->issue({});
+                const auto cookie = directCfg.trust->issue({}, isMeshIP(peer) ? peer : std::string{});
                 if (cookie.empty()) return replyError(res, "Could not create login.", 503);
-                res.set_header("Set-Cookie", makeDirectCookie(cookie));
+                res.set_header("Set-Cookie", makeDirectCookie(cookie) + (r.secure ? "; Secure" : ""));
             }
             auto okDoc = MutJsonDoc::object();
             okDoc.root().set("ok", true);
@@ -462,7 +480,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     }
                 }
             }
-            res.set_header("Set-Cookie", "tr_direct=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+            res.set_header("Set-Cookie", std::string("tr_direct=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0") + (r.secure ? "; Secure" : ""));
             res.set_header("Cache-Control", "no-store");
             auto okDoc = MutJsonDoc::object();
             okDoc.root().set("ok", true);
@@ -548,6 +566,14 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         for (auto& s : removed) s->sendMessage(R"({"type":"host-disconnected"})");
         if (!removed.empty()) Sleep(40);
     });
+    server.Get("/lanremote-ca.crt", [&](const Req&, Res& res) {
+        std::lock_guard lock(mutex);
+        auto id = directCfg.identity;
+        if (!id) return replyError(res, "No certificate", 404);
+        res.set_header("Content-Disposition", "attachment; filename=lanremote-ca.crt");
+        res.set_header("Cache-Control", "no-store");
+        res.set_content(std::string(reinterpret_cast<const char*>(id->ca), id->ca_len), "application/octet-stream");
+    });
     server.Post("/api/direct", [&](const Req& r, Res& res){
         if (!local(r) || (test && !options)) return replyError(res, "Local access required.", 403);
         auto bodyDoc = parseBody(r.body);
@@ -573,6 +599,12 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             flag("allowClipboard", next.allowClipboard);
             flag("allowFiles", next.allowFiles);
             flag("meshEnabled", next.meshEnabled);
+            flag("meshPassword", next.meshPassword);
+            // Legacy panels sent one explicit switch for both networks.
+            flag("https", next.lanHttps);
+            flag("https", next.meshHttps);
+            flag("lanHttps", next.lanHttps);
+            flag("meshHttps", next.meshHttps);
             flag("meshAudio", next.meshAudio);
             flag("meshInput", next.meshInput);
             flag("meshClipboard", next.meshClipboard);
@@ -601,19 +633,23 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             if (!next.requirePassword || !next.passwordSet()) next.meshEnabled = false;
             const bool meshChanged = prev.meshInput != next.meshInput || prev.meshFiles != next.meshFiles ||
                                      prev.meshClipboard != next.meshClipboard;
-            if ((!prev.meshAudio && next.meshAudio) || (!prev.meshEnabled && next.meshEnabled) || (!prev.meshInput && next.meshInput) ||
+            if (!next.meshEnabled) next.meshPassword = false;
+            const bool renew = next.anyHttps() && (body.boolean("renewCertificate", false) || !next.identity);
+            if (renew || next.encryptionChanged(prev) || (!prev.meshPassword && next.meshPassword) || (!prev.meshAudio && next.meshAudio) || (!prev.meshEnabled && next.meshEnabled) || (!prev.meshInput && next.meshInput) ||
                 (!prev.meshClipboard && next.meshClipboard) || (!prev.meshFiles && next.meshFiles)) {
                 std::lock_guard lock(mutex);
-                if (!sessions.empty()) return replyError(res, "Disconnect viewers before expanding Mesh access.", 409);
+                if (!sessions.empty()) return replyError(res, "Disconnect viewers before changing encryption or expanding Mesh access.", 409);
             }
-            const bool revokeDirect = (!next.enabled && prev.enabled) || (next.token != prev.token) ||
+            if (renew && !issueCertificate(next, test))
+                return replyError(res, "Could not issue certificate. Connect to your network and try again.", 500);
+            const bool revokeDirect = renew || next.encryptionChanged(prev) || (!next.enabled && prev.enabled) || (next.token != prev.token) ||
                                       (next.requirePassword && !prev.requirePassword);
             std::string applyErr;
             if (!applyDirectConfigLocked(next, !test, &applyErr)) {
                 return replyError(res, applyErr.empty() ? "Could not apply the new settings" : applyErr, 500);
             }
             std::lock_guard lock(mutex);
-            if (revokeDirect || !next.meshEnabled || (prev.meshAudio && !next.meshAudio)) {
+            if (revokeDirect || (prev.meshPassword && !next.meshPassword) || !next.meshEnabled || (prev.meshAudio && !next.meshAudio)) {
                 for (auto it = sessions.begin(); it != sessions.end(); ) {
                     if (it->second.direct && (revokeDirect || isMeshIP(it->second.peer))) {
                         revoked.push_back(std::move(it->second.session));
@@ -724,6 +760,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                       .set("version", appinfo::currentVersion())
                       .set("platform", "windows")
                       .set("deviceType", deviceType())
+                      .set("https", cfgCopy.lanHttps)
                       .set("passwordRequired", cfgCopy.requirePassword);
             const std::string payload = doc.dump();
             ::sendto(sock, payload.data(), static_cast<int>(payload.size()), 0,
