@@ -26,6 +26,11 @@ with tempfile.TemporaryDirectory() as directory:
             if previous is not None:
                 assert (previous == ca) == (mode == 1)
             previous = ca
+            browser = http.client.HTTPConnection(ip, 7575, timeout=4)
+            browser.request("GET", "/")
+            redirect = browser.getresponse()
+            assert redirect.status == 307 and redirect.getheader("Location") == state["url"] + "/"
+            browser.close()
             context = ssl.create_default_context(cadata=ssl.DER_cert_to_PEM_cert(ca))
             conn = http.client.HTTPSConnection(ip, 7575, context=context, timeout=4)
             conn.request("POST", "/api/auth", json.dumps({"password":password}),

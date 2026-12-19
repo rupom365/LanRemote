@@ -18,6 +18,7 @@ class ComputerStore private constructor(context: Context) {
     private val prefs: SharedPreferences =
         context.getSharedPreferences("computers", Context.MODE_PRIVATE)
 
+    private val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val lock = Any()
     private val state = MutableStateFlow(load())
 
@@ -39,6 +40,8 @@ class ComputerStore private constructor(context: Context) {
         list.map { if (it.id == id) transform(it) else it }
     }
 
+    fun applyDefaultPort(port: Int) = mutate { list -> list.map { it.resolvePorts(port) } }
+
     fun remove(id: String) = mutate { list -> list.filterNot { it.id == id } }
 
     private fun mutate(block: (List<Computer>) -> List<Computer>) {
@@ -56,9 +59,10 @@ class ComputerStore private constructor(context: Context) {
     private fun load(): List<Computer> {
         val raw = prefs.getString(KEY_LIST, null) ?: return emptyList()
         return try {
+            val defaultPort = settings.getInt("port", Computer.DEFAULT_PORT)
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.let(Computer::fromJson)
+                array.optJSONObject(index)?.let { Computer.fromJson(it, defaultPort) }
             }
         } catch (_: JSONException) {
             emptyList()

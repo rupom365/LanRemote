@@ -22,8 +22,8 @@ data class Endpoint(val host: String, val port: Int, val https: Boolean = false)
 
     val baseUrl: String get() = "$scheme://$urlHost:$port"
 
-    /** `host:port` for display. */
-    val display: String get() = if (https) baseUrl else "$urlHost:$port"
+    /** Keep the protocol out of user-facing address fields. */
+    val display: String get() = host
 
     fun url(path: String): String = baseUrl + path
 

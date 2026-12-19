@@ -38,7 +38,10 @@ data class HelloInfo(
 )
 
 sealed interface HelloResult {
-    data class Ok(val info: HelloInfo) : HelloResult
+    data class Ok(val info: HelloInfo, val secure: Boolean = false) : HelloResult
+    data object CertificateError : HelloResult
+    data object TlsError : HelloResult
+    data object Denied : HelloResult
 
     /** Nothing answered at that address (timeout, refused, DNS failure, no route). */
     data object Unreachable : HelloResult
@@ -68,6 +71,23 @@ object HostApi {
     private const val MAX_BODY_BYTES = 64 * 1024
     private const val AUTH_TIMEOUT_MS = 6000
 
+    // Only probe the same address without credentials. Certificate errors are terminal.
+    suspend fun probe(endpoint: Endpoint, timeoutMs: Int): HelloResult =
+        probeAddress(endpoint) { hello(it, timeoutMs) }
+
+    internal suspend fun probeAddress(endpoint: Endpoint, check: suspend (Endpoint) -> HelloResult): HelloResult {
+        val first = check(endpoint)
+        if (endpoint.https) {
+            // A host switched to HTTP may reject ClientHello with a reset or a protocol error.
+            if (first != HelloResult.TlsError && first != HelloResult.Unreachable) return first
+            val plain = check(endpoint.copy(https = false))
+            return if (plain is HelloResult.Ok && !plain.secure) plain else first
+        }
+        if (first is HelloResult.Ok || first == HelloResult.Denied) return first
+        val tls = check(endpoint.copy(https = true))
+        return if (tls == HelloResult.Unreachable) first else tls
+    }
+
     /** `GET /api/hello`. Pass the WebView [cookie] header to learn `authenticated` and `lan`. */
     suspend fun hello(endpoint: Endpoint, timeoutMs: Int, cookie: String? = null): HelloResult =
         withContext(Dispatchers.IO) {
@@ -76,12 +96,20 @@ object HostApi {
                 connection.closingOnCancel {
                     connection.requestMethod = "GET"
                     if (!cookie.isNullOrBlank()) connection.setRequestProperty("Cookie", cookie)
-                    if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                    if (connection.responseCode == HttpURLConnection.HTTP_FORBIDDEN) {
+                        HelloResult.Denied
+                    } else if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                         HelloResult.NotLanRemote
                     } else {
-                        parseHello(connection.inputStream.readLimited())
+                        parseHello(connection.inputStream.readLimited(), endpoint.https)
                     }
                 }
+            } catch (_: javax.net.ssl.SSLPeerUnverifiedException) {
+                HelloResult.CertificateError
+            } catch (e: javax.net.ssl.SSLException) {
+                if (generateSequence<Throwable>(e) { it.cause }.take(12).any {
+                    it is java.security.cert.CertificateException || it is java.security.cert.CertPathValidatorException
+                }) HelloResult.CertificateError else HelloResult.TlsError
             } catch (_: IOException) {
                 HelloResult.Unreachable
             } catch (_: IllegalArgumentException) {
@@ -222,13 +250,14 @@ object HostApi {
             .flatten()
             .filter { it.isNotBlank() }
 
-    private fun parseHello(body: String): HelloResult {
+    private fun parseHello(body: String, secure: Boolean): HelloResult {
         val json = try {
             JSONObject(body)
         } catch (_: JSONException) {
             return HelloResult.NotLanRemote
         }
         if (json.optString("service") != "lanremote") return HelloResult.NotLanRemote
+        if (json.has("https") && json.optBoolean("https") != secure) return HelloResult.NotLanRemote
 
         val lan = ArrayList<LanInterface>()
         val array = json.optJSONArray("lan")
@@ -256,7 +285,7 @@ object HostApi {
                 lan = lan,
                 meshPassword = json.optBoolean("meshPassword"),
                 deviceTrust = json.optBoolean("deviceTrust"),
-            ),
+            ), secure,
         )
     }
 

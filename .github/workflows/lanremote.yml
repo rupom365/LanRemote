@@ -75,7 +75,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0"
       - name: Compile universal and ABI release APKs
         working-directory: android
-        run: ./gradlew --no-daemon assembleRelease -PsplitApks=true lintDebug
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease -PsplitApks=true lintDebug
       - name: Sign and verify all five APKs
         shell: bash
         env:
@@ -176,7 +176,9 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           repo="repos/$GITHUB_REPOSITORY"
           notes=$(cat <<EOF
-          Enable **Allow password sign-in** for first-time Mesh viewers or keep paired-only access. Hosts can now enable HTTPS on LAN and Mesh. Follow the certificate setup in the README before connecting.
+          Android now shows separate LAN and Mesh encryption tags and detects protocol changes automatically. Leave connection ports blank to follow Settings. Save a **Wake IP** to show the power button beside the PC menu. Wake-on-LAN uses UDP port 9 unless you specify another port.
+
+          Hosts redirect bare browser visits to HTTPS when enabled. Install the verified public CA before connecting. Android can switch to HTTP automatically when TLS is unavailable. Check the encryption tag before entering passwords.
 
           ## Choose your download
 

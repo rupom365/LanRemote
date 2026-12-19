@@ -297,6 +297,11 @@ class HTTPContract(unittest.TestCase):
             return conn
         with self.assertRaises(ssl.SSLCertVerificationError):
             connect(ssl.create_default_context())
+        redirect = self.request('/', headers={'Host':'example.invalid'}, port=p)
+        self.assertEqual(redirect[0], 307)
+        self.assertEqual(redirect[1]['location'], f'https://127.0.0.1:{p}/')
+        self.assertEqual(redirect[1]['cache-control'], 'no-store')
+        self.assertNotIn('set-cookie', redirect[1])
         conn = connect(context)
         conn.request('GET', '/api/hello')
         self.assertTrue(json.loads(conn.getresponse().read())['https'])

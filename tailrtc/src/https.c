@@ -9,10 +9,12 @@
 #include <time.h>
 #ifdef _WIN32
 #include <winsock2.h>
+#include <ws2tcpip.h>
 #define rng tailrtc_cng_random
 #define THREAD_LOCAL __declspec(thread)
 #else
 #include <sys/socket.h>
+#include <arpa/inet.h>
 typedef int SOCKET;
 #define THREAD_LOCAL _Thread_local
 #ifdef __APPLE__
@@ -131,7 +133,47 @@ void lr_tls_end(void) {
     free(c);
     current=NULL;
 }
+// Only the bare viewer URL can bootstrap a browser. Never dispatch a cleartext
+// request to the application or construct a redirect from client-provided data.
+static void redirect_viewer(SOCKET fd) {
+    struct sockaddr_in local;
+#ifdef _WIN32
+    int len=sizeof(local);
+#else
+    socklen_t len=sizeof(local);
+#endif
+    char ip[INET_ADDRSTRLEN],request[4096],response[256];
+    const char prefix[]="GET / HTTP/1.1\r\n";
+    size_t used=0;
+    if (getsockname(fd,(struct sockaddr*)&local,&len) || local.sin_family!=AF_INET ||
+        !inet_ntop(AF_INET,&local.sin_addr,ip,sizeof(ip))) return;
+    while (used<sizeof(request)-1) {
+        int n=(int)recv(fd,request+used,(int)(sizeof(request)-1-used),0);
+        if (n<=0) return;
+        used+=(size_t)n;
+        request[used]=0;
+        if (memcmp(request,prefix,used<sizeof(prefix)-1?used:sizeof(prefix)-1)) return;
+        if (!strstr(request,"\r\n\r\n")) continue;
+        int total=snprintf(response,sizeof(response),
+            "HTTP/1.1 307 Temporary Redirect\r\nLocation: https://%s:%u/\r\n"
+            "Cache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            ip,(unsigned)ntohs(local.sin_port));
+        if (total<=0 || (size_t)total>=sizeof(response)) return;
+        for (int sent=0;sent<total;) {
+            int written=(int)send(fd,response+sent,total-sent,MSG_NOSIGNAL);
+            if (written<=0) return;
+            sent+=written;
+        }
+        return;
+    }
+}
 int lr_tls_begin(uintptr_t fd,const lr_identity *id) {
+    char first;
+    if (recv((SOCKET)fd,&first,1,MSG_PEEK)!=1) return 0;
+    if (first=='G') {
+        redirect_viewer((SOCKET)fd);
+        return 0;
+    }
     if (!id || id->cert_len<=0 || id->cert_len>1024 || id->key_len<=0 || id->key_len>256) return 0;
     connection *c=current=calloc(1,sizeof(connection));
     if (!c) return 0;

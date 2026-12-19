@@ -28,9 +28,29 @@ data class Computer(
     val wakeTargets: List<WakeTarget>,
     val mesh: Endpoint? = null,
     val https: Boolean = false,
+    // port and mesh.port are resolved for networking. Only manual overrides are persisted.
+    val customPort: Int? = port.takeUnless { it == DEFAULT_PORT },
+    val customMeshPort: Int? = mesh?.port?.takeUnless { it == DEFAULT_PORT },
+    val wakeIp: String? = null,
+    val wakePort: Int? = null,
+    val wakeMac: String? = null,
 ) {
     val endpoint: Endpoint get() = Endpoint(host, port, https)
-    val canWake: Boolean get() = wakeTargets.isNotEmpty()
+    /** Change one route, including both fields for a Mesh-only PC. */
+    fun withHttpsFor(address: Endpoint, secure: Boolean = true): Computer = copy(
+        https = if (endpoint == address) secure else https,
+        mesh = mesh?.let { if (it == address) it.copy(https = secure) else it }
+    )
+
+    fun resolvePorts(defaultPort: Int): Computer {
+        val primary = customPort ?: defaultPort
+        return copy(port = primary, mesh = mesh?.copy(port = if (endpoint.isMesh()) primary else customMeshPort ?: defaultPort))
+    }
+
+    val hasWakeIp: Boolean get() = !wakeIp.isNullOrBlank()
+    val effectiveWakeTargets: List<WakeTarget> get() =
+        wakeMac?.let { listOf(WakeTarget(it, null)) } ?: wakeTargets
+    val canWake: Boolean get() = effectiveWakeTargets.isNotEmpty()
     val primaryMac: String? get() = wakeTargets.firstOrNull()?.mac
     val isLaptop: Boolean get() = deviceType.equals("laptop", ignoreCase = true)
 
@@ -42,9 +62,17 @@ data class Computer(
         put("name", name)
         put("customName", customName)
         put("host", host)
-        mesh?.let { put("mesh", it.display) }
+        put("portMode", "optional")
+        mesh?.let {
+            put("meshHost", it.host)
+            put("meshHttps", it.https)
+            customMeshPort?.let { value -> put("meshPort", value) }
+        }
+        wakeIp?.let { put("wakeIp", it) }
+        wakePort?.let { put("wakePort", it) }
+        wakeMac?.let { put("wakeMac", it) }
         put("https", https)
-        put("port", port)
+        customPort?.let { put("port", it) }
         put("passwordRequired", passwordRequired)
         put("deviceType", deviceType ?: JSONObject.NULL)
         put("lastConnected", lastConnected)
@@ -64,10 +92,23 @@ data class Computer(
     companion object {
         const val DEFAULT_PORT = 7575
 
-        fun fromJson(json: JSONObject): Computer? {
+        fun fromJson(json: JSONObject, defaultPort: Int = DEFAULT_PORT): Computer? {
             val id = json.optString("id").takeIf { it.isNotBlank() } ?: return null
             val host = json.optString("host").takeIf { it.isNotBlank() } ?: return null
-            val port = json.optInt("port", DEFAULT_PORT).takeIf { it in 1..65535 } ?: return null
+            // Older versions always wrote the resolved port, even for untouched fields.
+            val legacy = json.optString("portMode") != "optional"
+            fun override(value: Int): Int? = value.takeIf {
+                it in 1..65535 && !(legacy && (it == DEFAULT_PORT || it == defaultPort))
+            }
+            val custom = override(json.optInt("port", 0))
+            val port = custom ?: defaultPort
+            val oldMesh = if (legacy) Endpoint.parse(json.optString("mesh"), port) else null
+            val remotePort = override(oldMesh?.port ?: json.optInt("meshPort", 0))
+            val remoteHost = oldMesh?.host ?: json.optStringOrNull("meshHost")
+            val remote = remoteHost?.let {
+                Endpoint(it, if (it == host) port else remotePort ?: defaultPort,
+                    oldMesh?.https ?: json.optBoolean("meshHttps"))
+            }?.takeIf { it.isMesh() }
 
             val targets = ArrayList<WakeTarget>()
             val wake = json.optJSONArray("wake")
@@ -95,7 +136,12 @@ data class Computer(
                 lastConnected = json.optLong("lastConnected", 0L),
                 wakeTargets = targets,
                 https = json.optBoolean("https"),
-                mesh = Endpoint.parse(json.optString("mesh"), port)?.takeIf { it.isMesh() },
+                mesh = remote,
+                customPort = custom,
+                customMeshPort = remotePort?.takeUnless { remoteHost == host },
+                wakeIp = json.optStringOrNull("wakeIp"),
+                wakePort = json.optInt("wakePort", 0).takeIf { it in 1..65535 },
+                wakeMac = MacAddress.normalize(json.optStringOrNull("wakeMac")),
             )
         }
     }

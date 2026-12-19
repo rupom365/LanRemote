@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.3.0
+
+- Leave LAN or Mesh ports blank to follow the default in Settings. Explicit ports remain fixed.
+- Set a Wake IP to show a power button beside the saved PC menu. Use a learned or custom MAC address and an optional UDP port (default 9).
+- Split IP addresses and ports into separate fields and added live encryption tags for LAN and Mesh.
+- Automatically detect both protocol changes without a switch prompt. Block invalid certificates and keep saved passwords out of HTTP sign-in.
+- Browser visits to the host root over HTTP redirect to the same IP and port when HTTPS is required. Login and API endpoints still require TLS.
+
 ## v3.2.0
 
 - Added optional password access for new Mesh viewers. Permanent device trust still requires separate approval.

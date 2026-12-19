@@ -15,8 +15,8 @@ android {
         applicationId = "dev.rupom.lanremote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "3.2.0"
+        versionCode = 14
+        versionName = "3.3.0"
     }
 
     // Keep debug installs small. CI builds all release filters plus the universal APK.
@@ -74,6 +74,8 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20180813")
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("androidx.activity:activity-ktx:1.13.0")

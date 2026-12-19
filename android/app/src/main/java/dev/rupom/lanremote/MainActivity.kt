@@ -159,13 +159,57 @@ class MainActivity : AppCompatActivity() {
         refresh(settings.autoDiscover)
     }
 
-    private fun card(parent: LinearLayout, pc: Computer, known: Boolean): TextView {
-        val status = label(getString(if (known) R.string.status_checking else R.string.status_online), 13)
-        if (!known) status.setTextColor(getColor(R.color.status_online))
+    override fun onPause() {
+        scan?.cancel()
+        super.onPause()
+    }
+
+    private fun CoroutineScope.routeLabel(ep: Endpoint): LinearLayout {
+        val badge = label(getString(R.string.status_checking), 12, true).apply {
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }
+        fun update(text: String, fg: Int, bg: Int) {
+            badge.text = text
+            badge.setTextColor(fg)
+            badge.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(bg)
+            }
+        }
+        launch {
+            var address = ep
+            while (isActive) {
+                val missingRoute = ep.isMesh() && LanNetworks.meshNetwork(ep) == null
+                val result = if (missingRoute) null else HostApi.probe(address, if (ep.isMesh()) 4000 else 2200)
+                if (result is HelloResult.Ok) {
+                    address = address.copy(https = result.secure)
+                    if (result.secure) update("Encrypted · HTTPS", getColor(R.color.md_on_primary_container), getColor(R.color.md_primary_container))
+                    else update("HTTP · No TLS", 0xff744500.toInt(), 0xffffedc5.toInt())
+                } else {
+                    val message = when (result) {
+                        null -> "Check Mesh route"
+                        HelloResult.CertificateError -> "Check certificate"
+                        HelloResult.TlsError -> "Check HTTPS"
+                        HelloResult.Denied -> "Access denied"
+                        else -> getString(R.string.status_offline)
+                    }
+                    update(message, getColor(R.color.md_on_surface_variant), getColor(R.color.md_surface_variant))
+                }
+                delay(12000)
+            }
+        }
+        return column().apply {
+            val suffix = if (ep.port == Computer.DEFAULT_PORT) "" else "  ·  Port " + ep.port
+            addView(label(ep.host + suffix, 13).apply { typeface = Typeface.MONOSPACE })
+            addView(badge, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+    }
+
+    private fun CoroutineScope.card(parent: LinearLayout, pc: Computer, known: Boolean) {
         val item = surface()
         val body = column(16)
         val heading = row()
-        val visual = ImageView(this).apply {
+        val visual = ImageView(this@MainActivity).apply {
             setImageResource(R.drawable.ic_computer)
             setColorFilter(getColor(R.color.md_primary))
             setPadding(dp(10), dp(10), dp(10), dp(10))
@@ -175,22 +219,26 @@ class MainActivity : AppCompatActivity() {
             }
         }
         heading.addView(visual, dp(44), dp(44))
-        heading.addView(Space(this), dp(12), 1)
+        heading.addView(Space(this@MainActivity), dp(12), 1)
         heading.stretch(column().apply {
             addView(label(pc.displayName, 18, true).apply {
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
-            addView(label(pc.endpoint.display, 13).apply { typeface = Typeface.MONOSPACE })
+            addView(label(if (pc.endpoint.isMesh()) "Cloudflare Mesh" else "Local network", 13))
+        })
+        if (known && pc.hasWakeIp) heading.addView(icon(R.drawable.ic_wake_pc,
+            "Wake " + pc.displayName) { wake(pc) }.apply {
+            setColorFilter(getColor(R.color.md_primary))
         })
         if (known) heading.addView(icon(R.drawable.ic_more,
             getString(R.string.cd_more_options, pc.displayName)) { options(pc) })
         body.addView(heading)
         body.gap(14)
-        body.addView(View(this).apply { setBackgroundColor(getColor(R.color.md_outline_variant)) }, -1, 1)
+        body.addView(View(this@MainActivity).apply { setBackgroundColor(getColor(R.color.md_outline_variant)) }, -1, 1)
         body.gap(6)
         body.addView(row().apply {
-            stretch(status)
+            stretch(this@card.routeLabel(pc.endpoint))
             addView(MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 text = getString(R.string.action_connect)
                 setIconResource(R.drawable.ic_next)
@@ -202,7 +250,7 @@ class MainActivity : AppCompatActivity() {
         })
         pc.mesh?.takeUnless { it == pc.endpoint }?.let { remote ->
             body.addView(row().apply {
-                stretch(label(remote.display, 13).apply { typeface = Typeface.MONOSPACE })
+                stretch(this@card.routeLabel(remote))
                 addView(MaterialButton(context, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                     text = "Via Mesh"
                     minHeight = dp(48)
@@ -214,7 +262,6 @@ class MainActivity : AppCompatActivity() {
         item.addView(body)
         parent.addView(item)
         parent.gap(12)
-        return status
     }
 
     private fun emptyLibrary() {
@@ -240,18 +287,7 @@ class MainActivity : AppCompatActivity() {
         val computers = store.computers.value.sortedByDescending { it.lastConnected }
         if (computers.isEmpty()) emptyLibrary()
         scan = lifecycleScope.launch {
-            for (pc in computers) {
-                val status = card(saved, pc, true)
-                launch {
-                    if (pc.endpoint.isMesh()) {
-                        status.text = if (LanNetworks.meshNetwork(pc.endpoint) != null) "Via Mesh" else "Connect Cloudflare One"
-                        return@launch
-                    }
-                    val online = HostApi.hello(pc.endpoint, 1800) is HelloResult.Ok
-                    status.text = if (online) getString(R.string.status_online) else getString(R.string.status_offline)
-                    if (online) status.setTextColor(getColor(R.color.status_online))
-                }
-            }
+            for (pc in computers) card(saved, pc, true)
             val message = label(if (discover) "Looking for PCs…" else "Tap Refresh to search this network.")
             val hint = row().apply {
                 addView(ImageView(context).apply {
@@ -267,7 +303,7 @@ class MainActivity : AppCompatActivity() {
                     if (host.endpoint.isLocal() && store.find(host.host, host.port) == null) {
                         nearby.removeView(hint)
                         card(nearby, Computer(ComputerStore.newId(), host.name, false, host.host,
-                            host.port, host.passwordRequired, host.deviceType, 0, emptyList(), https = host.https), false)
+                            host.port, host.passwordRequired, host.deviceType, 0, emptyList(), https = host.https, customPort = host.port.takeUnless { it == port }), false)
                     }
                 }
                 message.text = getString(R.string.hint_none_found)
@@ -280,6 +316,19 @@ class MainActivity : AppCompatActivity() {
         secrets.removePassword(pc.id)
         SessionCookies.clear(pc.endpoint)
         pc.mesh?.let(SessionCookies::clear)
+    }
+
+    private fun wake(pc: Computer) {
+        if (!pc.canWake) {
+            dialog().setTitle("Wake-on-LAN needs a MAC address")
+                .setMessage("Connect to this PC on the LAN once to learn its MAC address, or enter it in Edit computer.")
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.menu_edit) { _, _ -> edit(pc) }.show()
+            return
+        }
+        lifecycleScope.launch {
+            toast(if (WakeOnLan.send(applicationContext, pc)) "Wake request sent" else "Could not send wake request")
+        }
     }
 
     private fun options(pc: Computer) {
@@ -295,36 +344,87 @@ class MainActivity : AppCompatActivity() {
                         store.remove(pc.id)
                         refresh(settings.autoDiscover)
                     }.show()
-                getString(R.string.action_wake) -> lifecycleScope.launch {
-                    toast(if (WakeOnLan.send(applicationContext, pc.wakeTargets)) "Wake request sent" else "Could not send wake request")
-                }
+                getString(R.string.action_wake) -> wake(pc)
             }
         }.show()
     }
 
     private fun edit(pc: Computer?) {
         val name = field("Name (optional)", pc?.name.orEmpty())
-        val address = field("IP or full HTTPS address", pc?.endpoint?.display.orEmpty())
-        val mesh = field("Alternate Mesh IP (optional)", pc?.mesh?.takeUnless { it == pc.endpoint }?.display.orEmpty())
+        val alternateRoute = pc?.mesh?.takeUnless { it == pc.endpoint }
+        val address = field("PC IP address", pc?.host.orEmpty())
+        val mesh = field("Mesh IP (optional)", alternateRoute?.host.orEmpty())
+        fun portField(value: Int?) = field("Port", value?.toString().orEmpty()).apply {
+            editText!!.inputType = InputType.TYPE_CLASS_NUMBER
+            editText!!.filters = arrayOf(android.text.InputFilter.LengthFilter(5))
+        }
+        val primaryPort = portField(pc?.customPort)
+        val meshPort = portField(pc?.customMeshPort)
+        val wakeIp = field("Wake IP (optional)", pc?.wakeIp.orEmpty())
+        val wakePort = portField(pc?.wakePort)
+        val wakeMac = field("MAC address (optional)", pc?.wakeMac.orEmpty()).apply {
+            helperText = if (pc?.primaryMac != null) "Leave blank to use learned adapters."
+                else "Enter the network adapter MAC or connect locally once to learn it."
+        }
+        fun addressRow(ip: TextInputLayout, number: TextInputLayout) = row().apply {
+            stretch(ip)
+            addView(Space(context), dp(8), 1)
+            addView(number, dp(88), -2)
+        }
         val form = column(20).apply {
-            addView(address)
-            address.helperText = "Example: 192.168.1.42:" + port
+            addView(addressRow(address, primaryPort))
             gap(8)
             addView(name)
             gap(12)
-            addView(mesh)
-            mesh.helperText = "Enter the Mesh address above for remote-only access, or here as a second route to a local PC."
+            addView(addressRow(mesh, meshPort))
+            addView(label("Blank ports follow Settings → Default port.", 13))
+            gap(18)
+            addView(label("Wake-on-LAN", 16, true))
+            addView(label("Enter a device or broadcast IP to show the wake button. The default UDP port is 9.", 13))
+            addView(addressRow(wakeIp, wakePort))
+            addView(wakeMac)
         }
         val prompt = dialog().setTitle(if (pc == null) getString(R.string.sheet_add_title) else getString(R.string.sheet_edit_title))
             .setView(ScrollView(this).apply { addView(form) }).setNegativeButton(getString(R.string.action_cancel), null)
             .setPositiveButton(getString(R.string.action_save), null).show()
         prompt.getButton(-1).setOnClickListener {
-            val ep = Endpoint.parse(address.value().ifBlank { mesh.value() }, port)
+            val primary = primaryPort.value().ifBlank { port.toString() }.toIntOrNull()
+            if (primary == null || !isLanPort(primary)) {
+                primaryPort.error = "Invalid port"
+                return@setOnClickListener
+            }
+            val secondary = meshPort.value().ifBlank { port.toString() }.toIntOrNull()
+            if (secondary == null || !isLanPort(secondary)) {
+                meshPort.error = "Invalid port"
+                return@setOnClickListener
+            }
+            val destination = wakeIp.value().trim().ifEmpty { null }
+            val udpPort = wakePort.value().toIntOrNull()
+            val mac = MacAddress.normalize(wakeMac.value().trim())
+            if (destination != null && !LanNetworks.isIpv4Literal(destination)) {
+                wakeIp.error = "Enter an IPv4 address"
+                return@setOnClickListener
+            }
+            if (wakePort.value().isNotBlank() && (udpPort == null || udpPort !in 1..65535)) {
+                wakePort.error = "1–65535"
+                return@setOnClickListener
+            }
+            if (wakeMac.value().isNotBlank() && mac == null) {
+                wakeMac.error = "Use a MAC such as 00:11:22:33:44:55"
+                return@setOnClickListener
+            }
+            fun parseAddress(input: String, fallback: Int, previous: Endpoint?): Endpoint? {
+                val parsed = Endpoint.parse(input, fallback) ?: return null
+                return if (previous?.host == parsed.host && previous.port == parsed.port)
+                    parsed.copy(https = previous.https || parsed.https) else parsed
+            }
+            val ep = if (address.value().isBlank()) parseAddress(mesh.value(), secondary, pc?.mesh)
+                else parseAddress(address.value(), primary, pc?.endpoint)
             if (ep == null || (!ep.isLocal() && !ep.isMesh())) {
                 address.error = "Enter a LAN or Mesh IPv4 address and valid port"
                 return@setOnClickListener
             }
-            val alternate = Endpoint.parse(mesh.value(), ep.port)
+            val alternate = parseAddress(mesh.value(), secondary, pc?.mesh)
             if (ep.isMesh() && mesh.value().isNotBlank() && alternate != ep) {
                 mesh.error = "Use the second field only with a local address"
                 return@setOnClickListener
@@ -340,25 +440,66 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val title = name.value().trim()
-            if (pc != null && ep != pc.endpoint) forget(pc)
-            val base = pc?.takeIf { ep == it.endpoint } ?: Computer(pc?.id ?: ComputerStore.newId(),
+            val sameHost = pc != null && pc.host == ep.host && pc.port == ep.port
+            if (pc != null && !sameHost) forget(pc)
+            if (pc != null && sameHost && pc.https != ep.https) {
+                SessionCookies.clear(pc.endpoint)
+                if (!ep.https) secrets.removePassword(pc.id)
+            }
+            val base = pc?.takeIf { sameHost } ?: Computer(pc?.id ?: ComputerStore.newId(),
                 "", false, ep.host, ep.port, true, null, 0, emptyList())
             if (pc?.mesh != remote) pc?.mesh?.let(SessionCookies::clear)
-            store.upsert(base.copy(name = title, customName = title.isNotEmpty(), mesh = remote, https = ep.https))
+            fun overrideFor(ip: TextInputLayout, number: TextInputLayout, parsed: Endpoint): Int? {
+                val inline = ip.value().substringAfter("://").substringBefore('/').contains(':')
+                return parsed.port.takeIf { number.value().isNotBlank() || inline }
+            }
+            val custom = if (address.value().isBlank()) overrideFor(mesh, meshPort, ep)
+                else overrideFor(address, primaryPort, ep)
+            store.upsert(base.copy(name = title, customName = title.isNotEmpty(), mesh = remote, https = ep.https,
+                customPort = custom,
+                customMeshPort = remote?.takeUnless { ep.isMesh() }?.let { overrideFor(mesh, meshPort, it) },
+                wakeIp = destination, wakePort = udpPort, wakeMac = mac))
             prompt.dismiss()
             refresh(settings.autoDiscover)
         }
     }
 
-    private fun connectMesh(pc: Computer, remote: Endpoint) {
+    private fun connectionError(endpoint: Endpoint, result: HelloResult) {
+        val route = if (endpoint.isMesh()) "Mesh" else "LAN"
+        val reason = when (result) {
+            HelloResult.CertificateError -> "The certificate is not trusted or does not match this IP. Verify the PC's CA fingerprint and install its current CA in Android settings."
+            HelloResult.TlsError -> "The HTTPS handshake failed. Check Require HTTPS on $route on the PC and verify its certificate."
+            HelloResult.Denied -> "The PC refused $route access. Check the host's access settings."
+            HelloResult.NotLanRemote -> "The address did not return a LanRemote response. Check the port."
+            else -> if (endpoint.isMesh()) "The Mesh route is present. Check the PC's Mesh URL, access settings and firewall."
+                    else "Check the PC address, port and Wi-Fi."
+        }
+        dialog().setTitle("$route connection failed").setMessage(endpoint.display + "\n\n" + reason)
+            .setPositiveButton(android.R.string.ok, null).show()
+    }
+
+    private fun useProtocol(pc: Computer, ep: Endpoint, hello: HelloResult.Ok): Computer {
+        if (hello.secure == ep.https) return pc
+        SessionCookies.clear(ep)
+        val updated = pc.withHttpsFor(ep, hello.secure)
+        store.update(pc.id) { it.withHttpsFor(ep, hello.secure) }
+        if (store.get(pc.id) != null) refresh(false)
+        return updated
+    }
+
+    private fun connectMesh(savedPc: Computer, address: Endpoint) {
         if (connection?.isActive == true) return
-        val network = LanNetworks.meshNetwork(remote)
-            ?: return toast("Connect Cloudflare One with a Mesh IP first.")
+        val network = LanNetworks.meshNetwork(address)
+            ?: return toast("No active VPN route to this Mesh IP. Check Cloudflare One, Traffic and DNS, and the Mesh address.")
         connection = lifecycleScope.launch {
+            val result = HostApi.probe(address, 4500)
+            if (LanNetworks.meshNetwork(address) != network) return@launch toast("Mesh route changed. Reconnect.")
+            if (result !is HelloResult.Ok) return@launch connectionError(address, result)
+            val pc = useProtocol(savedPc, address, result)
+            val remote = address.copy(https = result.secure)
             val login = HostApi.trust(remote, pc.id, false)
             if (login == null) {
-                val info = (HostApi.hello(remote, 4500) as? HelloResult.Ok)?.info
-                    ?: return@launch toast(if (remote.https) "Check Mesh, the HTTPS address and the PC certificate." else "Check Cloudflare One, the address and Mesh access on the PC.")
+                val info = result.info
                 if (LanNetworks.meshNetwork(remote) != network) return@launch toast("Mesh network changed. Reconnect.")
                 if (info.meshPassword) return@launch signIn(pc, info, remote, network)
                 dialog().setTitle("Connect over Mesh")
@@ -385,14 +526,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun connect(pc: Computer) {
-        if (pc.endpoint.isMesh()) return connectMesh(pc, pc.endpoint)
+    private fun connect(savedPc: Computer) {
+        val ep = savedPc.endpoint
+        if (ep.isMesh()) return connectMesh(savedPc, ep)
         if (connection?.isActive == true) return
-        val ep = pc.endpoint
         if (!ep.isLocal()) return toast("Use a private IPv4 address")
         connection = lifecycleScope.launch {
-            val info = (HostApi.hello(ep, 3500, SessionCookies.header(ep)) as? HelloResult.Ok)?.info
-                ?: return@launch toast(if (ep.https) "Check the HTTPS address and the PC certificate in Android settings." else "Cannot reach LanRemote. Check the IP, port and Wi-Fi.")
+            val result = HostApi.probe(ep, 3500)
+            if (result !is HelloResult.Ok) return@launch connectionError(ep, result)
+            val pc = useProtocol(savedPc, ep, result)
+            val cookie = SessionCookies.header(pc.endpoint)
+            val info = if (!result.info.deviceTrust && cookie != null)
+                (HostApi.hello(pc.endpoint, 3500, cookie) as? HelloResult.Ok)?.info ?: result.info
+                else result.info
             when {
                 !info.passwordRequired -> open(pc, info)
                 info.deviceTrust && trusted(pc) -> open(pc, info)
@@ -429,13 +575,13 @@ class MainActivity : AppCompatActivity() {
         val password = field("PC password")
         password.editText!!.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         password.endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
-        val previous = if (vpn == null) secrets.getPassword(pc.id) else null
+        val previous = if (vpn == null && target.https) secrets.getPassword(pc.id) else null
         password.editText!!.setText(previous)
         val remember = CheckBox(this).apply { text = getString(R.string.switch_remember); isChecked = previous != null }
         val form = column(20).apply {
             addView(label(target.display))
             addView(password)
-            if (vpn == null) addView(remember)
+            if (vpn == null && target.https) addView(remember)
             addView(label(when {
                 target.https -> "Connected over HTTPS."
                 vpn != null -> "HTTP inside Mesh. Use only on a trusted network."
@@ -477,8 +623,10 @@ class MainActivity : AppCompatActivity() {
                             return@launch
                         }
                         SessionCookies.install(pc.endpoint, result.setCookies)
-                        if (!save) secrets.removePassword(pc.id)
-                        else if (!secrets.setPassword(pc.id, value)) toast("Could not store password")
+                        if (target.https) {
+                            if (!save) secrets.removePassword(pc.id)
+                            else if (!secrets.setPassword(pc.id, value)) toast("Could not store password")
+                        }
                         val updated = HostApi.hello(pc.endpoint, 2500, SessionCookies.header(pc.endpoint))
                         if (prompt.isShowing) {
                             prompt.dismiss()
@@ -551,6 +699,7 @@ class MainActivity : AppCompatActivity() {
                 return@action
             }
             prefs.edit().putInt("port", number).apply()
+            store.applyDefaultPort(number)
             settings.autoDiscover = discover.isChecked
             settings.keepScreenOn = awake.isChecked
             settings.autoRotate = rotate.isChecked
