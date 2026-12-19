@@ -1,10 +1,10 @@
-[![LanRemote — remote desktop over your own network for Windows, macOS, Linux and Android](docs/assets/lanremote-cover.png)](https://remotelan.rupom.dev/)
+[![LanRemote — remote desktop over your own network for Windows, macOS, Linux and Android](docs/assets/lanremote-cover.png)](https://lanremote.rupom.dev/)
 
 # LanRemote
 
 **Control a Windows, Mac or Linux computer from Android or a web browser.** LanRemote streams your desktop and computer audio over WebRTC. On a trusted local network, the host serves the viewer directly. You can connect without a cloud account, VPN or relay.
 
-[**Download for your device**](https://remotelan.rupom.dev/#downloads) · [Latest GitHub release](https://github.com/rupom365/LanRemote/releases/latest) · [User guide](https://remotelan.rupom.dev/guide) · [Cloudflare Mesh setup](https://remotelan.rupom.dev/mesh) · [Privacy & security](https://remotelan.rupom.dev/security)
+[**Download for your device**](https://lanremote.rupom.dev/#downloads) · [Latest GitHub release](https://github.com/rupom365/LanRemote/releases/latest) · [User guide](https://lanremote.rupom.dev/guide) · [Cloudflare Mesh setup](https://lanremote.rupom.dev/mesh) · [Privacy & security](https://lanremote.rupom.dev/security)
 
 ## Downloads
 

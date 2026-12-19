@@ -3,7 +3,10 @@
   "compatibility_date": "2026-03-01",
   "workers_dev": false,
   "preview_urls": false,
-  "routes": [{ "pattern": "remotelan.rupom.dev/*", "zone_name": "rupom.dev" }],
+  "routes": [
+    { "pattern": "lanremote.rupom.dev/*", "zone_name": "rupom.dev" },
+    { "pattern": "remotelan.rupom.dev/*", "zone_name": "rupom.dev" }
+  ],
   "main": "worker.mjs",
-  "assets": { "binding": "ASSETS", "directory": "./public" }
+  "assets": { "binding": "ASSETS", "run_worker_first": true, "directory": "./public" }
 }

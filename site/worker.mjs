@@ -30,6 +30,12 @@ async function github(url) {
 export default {
   async fetch(request,env,ctx) {
     const url=new URL(request.url)
+    if (url.hostname === 'remotelan.rupom.dev') {
+      url.protocol = 'https:'
+      url.host = 'lanremote.rupom.dev'
+      url.port = ''
+      return Response.redirect(url.toString(), 308)
+    }
     if (url.pathname!=='/api/release') return env.ASSETS.fetch(request)
     if (request.method!=='GET') return new Response(null,{status:405})
     // Keep the short edge cache independent from the zone's default browser TTL.

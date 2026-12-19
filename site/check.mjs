@@ -20,7 +20,14 @@ const cases = [
   [{}, []]
 ]
 for(const [signals,expected] of cases) assert.deepEqual(detect(signals),expected)
-const {metadata,manifest}=await import('./worker.mjs')
+const {default:worker,metadata,manifest}=await import('./worker.mjs')
+for (const path of ['/', '/guide', '/security?ref=old', '/mesh', '/api/release', '/valley.webp', '//other.example/path']) {
+  const res = await worker.fetch(new Request('https://remotelan.rupom.dev'+path))
+  assert.equal(res.status,308)
+  assert.equal(res.headers.get('Location'),'https://lanremote.rupom.dev'+path)
+}
+const asset = await worker.fetch(new Request('https://lanremote.rupom.dev/guide'), {ASSETS:{fetch:()=>new Response('guide')}})
+assert.equal(await asset.text(),'guide')
 const files=Object.values(platforms).flatMap(p=>p.builds.map(([name])=>name))
 assert.equal(new Set(files).size,14)
 for (const version of ['3.0.0','3.10.1','12.20.987']) {
