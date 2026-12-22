@@ -9,6 +9,7 @@ import secrets
 import socket
 import ssl
 import tempfile
+import time
 
 lib = ctypes.CDLL("build/liblanremote.so")
 lib.lr_addresses.restype = lib.lr_state.restype = ctypes.c_char_p
@@ -18,7 +19,7 @@ with tempfile.TemporaryDirectory() as directory:
     keys = os.fsencode(Path(directory) / "test")
     previous = None
     for mode in (1, 1, 2):
-        assert lib.lr_start(os.fsencode(directory), ip.encode(), b"", password.encode(), keys, 1280, 720, 0, 0, mode, 0)
+        assert lib.lr_start(os.fsencode(directory), ip.encode(), b"", password.encode(), keys, 1280, 720, 0, 0, mode, 0, 0)
         try:
             state = json.loads(lib.lr_state(keys))
             assert state["url"] == f"https://{ip}:7575"
@@ -46,10 +47,10 @@ with tempfile.TemporaryDirectory() as directory:
 
     # Each route has its own rules, and switching one off closes its port and ends its sign-ins.
     web = os.fsencode(directory)
-    assert not lib.lr_start(web, ip.encode(), b"", b"short", keys, 1280, 720, 0, 0, 0, 0)
-    assert not lib.lr_start(web, b"", ip.encode(), b"", keys, 1280, 720, 0, 0, 0, 0)
-    assert not lib.lr_start(web, b"", b"", password.encode(), keys, 1280, 720, 0, 0, 0, 0)
-    assert lib.lr_start(web, ip.encode(), b"", password.encode(), keys, 1280, 720, 0, 0, 0, 0)
+    assert not lib.lr_start(web, ip.encode(), b"", b"short", keys, 1280, 720, 0, 0, 0, 0, 0)
+    assert not lib.lr_start(web, b"", ip.encode(), b"", keys, 1280, 720, 0, 0, 0, 0, 0)
+    assert not lib.lr_start(web, b"", b"", password.encode(), keys, 1280, 720, 0, 0, 0, 0, 0)
+    assert lib.lr_start(web, ip.encode(), b"", password.encode(), keys, 1280, 720, 0, 0, 0, 0, 0)
     try:
         url = f"http://{ip}:7575"
         conn = http.client.HTTPConnection(ip, 7575, timeout=4)
@@ -61,7 +62,16 @@ with tempfile.TemporaryDirectory() as directory:
         cookie = response.getheader("Set-Cookie").split(";")[0]
         conn.close()
         assert not lib.lr_route(2, ip.encode(), 0), "a local address must not serve Mesh"
+        idle = socket.create_connection((ip, 7575), timeout=4)
+        time.sleep(0.5)
+        began = time.monotonic()
         assert lib.lr_route(1, b"", 0)
+        assert time.monotonic() - began < 5, "closing a route must not wait for idle connections"
+        try:
+            assert idle.recv(1) == b"", "a closed route must end its open connections"
+        except ConnectionResetError:
+            pass
+        idle.close()
         state = json.loads(lib.lr_state(keys))
         assert state["running"] and state["routes"] == [] and "url" not in state
         try:

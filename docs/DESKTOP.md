@@ -24,17 +24,17 @@ Linux packages rely on system libraries. The download size excludes dependencies
 
 ## Connect
 
-1. On the host select **Share this desktop** (or **Share this Mac**), a private IPv4 address and a display. Choose a unique LAN password of 12 or more characters. Leave mouse, keyboard and audio off unless you need them. The password is valid until sharing stops.
+1. On the host select **Share this desktop** (or **Share this Mac**) and a display. Tick **Local network**, **Cloudflare Mesh** or both, each with its address. Local network is ticked by default. Choose a unique password of 12 or more characters, which the local network needs. Leave mouse, keyboard and audio off unless you need them. The password is valid until sharing stops.
 2. Select **Start sharing**. Approve the operating system prompts. On Wayland select the screen in the system picker. If control is enabled, a second prompt asks for keyboard and pointer access to the whole desktop. If denied, retry with control off.
 3. On the viewer choose **Connect to a computer** and enter the displayed address, including port 7575. You can also open that URL in a browser or use **Add by IP** in the Android app. The native host has no automatic host discovery.
 4. For key-based sign-in, select **Pair device** on the host, then **Pair with PC** on the viewer. Compare all three groups of the code before approving on the host. Select **Connect after approval** on the viewer. The host must approve within two minutes. Sign out first if a viewer is already connected.
 5. Choose **Stop sharing** to disconnect, close the listener and clear sessions. Trusted public keys remain until revoked. Revoking a device stops sharing.
 
-For Mesh, connect both devices to your existing Cloudflare One team. Choose the host's actual Mesh address in the 100.96.0.0/12 range. Confirm the selected adapter belongs to Cloudflare. The Mac interface name alone cannot identify a VPN provider. Use a dedicated device policy. Leave the password blank for paired-only Mesh access. Entering a password of at least 12 characters enables Mesh password sign-in for this sharing session. LAN and Mesh key approvals remain separate.
+For Mesh, connect both devices to your existing Cloudflare One team. Choose the host's actual Mesh address in the 100.96.0.0/12 range. Confirm the selected adapter belongs to Cloudflare. The Mac interface name alone cannot identify a VPN provider. Use a dedicated device policy. Mesh accepts only paired devices unless you tick **Allow password sign-in on Mesh**, which needs a password of at least 12 characters. Either route can be switched off or on while sharing. A route that is off closes its port at once and ends its sessions. If one route's address changes, only that route stops. LAN and Mesh key approvals remain separate.
 
 ## Platform limits
 
-- One selected address, one screen, and one viewer at a time. Hosting requires an open desktop app. Capture is limited to 30 fps. Stop and restart sharing to change permissions.
+- One address per route, one screen, and one viewer at a time. Hosting requires an open desktop app. Capture is limited to 30 fps. Stop and restart sharing to change permissions.
 - Login and signaling default to HTTP. Choose HTTPS before starting sharing and follow [certificate installation](../README.md#https-on-lan-and-mesh). Use trusted private networks only. Do not expose the service publicly. WebRTC needs a direct media path. There is no relay.
 - Wayland control uses relative motion. Use trackpad mode and verify pointer position before clicking. Compositor support varies. X11 text entry depends on the active keyboard layout.
 - Computer audio uses the default output on Linux. Mac audio depends on operating system support and consent. Turn off audio if unavailable.

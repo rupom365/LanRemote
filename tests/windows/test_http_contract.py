@@ -407,6 +407,16 @@ class HTTPContract(unittest.TestCase):
         with socket.socket() as probe: probe.bind(('127.0.0.1', p))
         self.direct(p, lanEnabled=True)
         self.assertEqual(self.request(port=p)[0], 200)
+    def test_local_pairing_needs_local_network(self):
+        p, _ = self.enable()
+        manage = lambda action: self.post('/api/trust/manage', json.dumps({'action': action}).encode())
+        self.direct(p, lanEnabled=False, meshEnabled=True)
+        r = manage('begin')
+        self.assertEqual((r[0], json.loads(r[2])['error']), (409, 'Turn on local network access first.'))
+        self.assertEqual(self.direct(p)['trust'].get('seconds', 0), 0)
+        self.direct(p, lanEnabled=True)
+        self.assertEqual(manage('begin')[0], 200)
+        self.assertEqual(manage('cancel')[0], 200)
     def test_api_body_limits(self):
         # /api/settings is forbidden in test mode after body parsing; no settings are written.
         for path,limit,accepted in [('/api/settings',512*1024,403),('/api/clipboard',4*1024*1024,400)]:

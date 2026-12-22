@@ -32,6 +32,14 @@ def marker(name):
     return config / (name + (".off" if ROUTES[name][2] else ".on"))
 
 
+def remember(name, active):
+    """Saves a route choice for the next launch."""
+    if active == ROUTES[name][2]:
+        marker(name).unlink(missing_ok=True)
+    else:
+        marker(name).touch(exist_ok=True)
+
+
 def label(text, style=""):
     item = Gtk.Label(label=text, xalign=0)
     item.set_line_wrap(True)
@@ -91,6 +99,11 @@ class Window(Gtk.Window):
         self.form.add(button("Refresh addresses and displays", self.refresh))
         self.password = Gtk.Entry(visibility=False)
         self.form.add(self.password)
+        # Off by default: Mesh then takes paired devices only, even when the local network has a password.
+        self.mesh_password = Gtk.CheckButton(label="Allow password sign-in on Mesh")
+        self.mesh_password.set_active((config / "Mesh.password").exists())
+        self.mesh_password.connect("toggled", lambda _: self.sync())
+        self.form.add(self.mesh_password)
         self.transports = {}
         protocols = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8, homogeneous=True)
         for name in ("LAN", "Mesh"):
@@ -189,19 +202,23 @@ class Window(Gtk.Window):
     def chosen(self, name):
         """The route's address, or an empty string when it is unchecked or has no address."""
         check, menu = self.routes[name]
-        return (check.get_active() and check.get_sensitive() and menu.get_active_id()) or ""
+        return (check.get_active() and menu.get_active_id()) or ""
 
     def sync(self):
+        # Routes stay locked while a Wayland screen picker is open, so what starts is what is shown.
         for check, menu in self.routes.values():
-            ready = menu.get_active_id() is not None
+            ready = menu.get_active_id() is not None and not self.busy
             check.set_sensitive(ready)
             menu.set_sensitive(ready and not (self.sharing and check.get_active()))
         lan, mesh = self.chosen("LAN"), self.chosen("Mesh")
-        self.password.set_placeholder_text("Password · 12 characters minimum" if lan else
-                                           "Optional password · blank for paired only" if mesh else "Password")
-        self.hint.set_text("Use a trusted network. The password works on both networks." if lan and mesh else
+        mesh_password = self.mesh_password.get_active()
+        self.password.set_placeholder_text("Password · 12 characters minimum" if lan or (mesh and mesh_password) else
+                                           "No password needed · paired devices only" if mesh else "Password")
+        self.hint.set_text("Use a trusted network. The password works on both networks." if lan and mesh and mesh_password else
+                           "Use a trusted network. Mesh viewers need a paired device." if lan and mesh else
                            "Use a trusted network. Viewers need the password or a paired device." if lan else
-                           "Leave the password blank so only paired devices can connect." if mesh else
+                           "Viewers need the password or a paired device." if mesh and mesh_password else
+                           "Only paired devices can connect over Mesh." if mesh else
                            "Turn on a network to share.")
 
     def route(self, check, name):
@@ -220,6 +237,9 @@ class Window(Gtk.Window):
                 self.notice.set_text("")
                 if ip and transport.get_active() == 2:
                     transport.set_active(1)
+                remember(name, check.get_active())
+        else:
+            remember(name, check.get_active())
         self.sync()
 
     def view(self):
@@ -233,13 +253,16 @@ class Window(Gtk.Window):
     def start(self):
         lan, mesh = self.chosen("LAN"), self.chosen("Mesh")
         secret = self.password.get_text()
+        # The choice also covers a Mesh route switched on later while sharing.
+        mesh_password = self.mesh_password.get_active()
         if not (lan or mesh) or self.monitor.get_active()<0:
             return self.notice.set_text("Turn on a network and select a display.")
-        if (lan or secret) and len(secret)<12:
+        if (lan or secret or mesh_password) and len(secret)<12:
             return self.notice.set_text("Use at least 12 characters for password access.")
         self.notice.set_text("")
         self.form.set_sensitive(False)
         self.busy = True
+        self.sync()
         try:
             for name, menu in self.transports.items():
                 preference = config / (name + ".https")
@@ -247,11 +270,10 @@ class Window(Gtk.Window):
                     preference.touch(exist_ok=True)
                 else:
                     preference.unlink(missing_ok=True)
-            for name, (check, _) in self.routes.items():
-                if check.get_active() == ROUTES[name][2]:
-                    marker(name).unlink(missing_ok=True)
-                else:
-                    marker(name).touch(exist_ok=True)
+            if mesh_password:
+                (config / "Mesh.password").touch(exist_ok=True)
+            else:
+                (config / "Mesh.password").unlink(missing_ok=True)
             self.capture = Capture(lib, self.stop)
             mon = self.monitors[self.monitor.get_active()]
             sound, control = self.audio.get_active(), self.control.get_active()
@@ -266,7 +288,7 @@ class Window(Gtk.Window):
                         raise RuntimeError("Control permission unavailable. Retry in view-only mode.")
             lan_tls, mesh_tls = self.transports["LAN"].get_active(), self.transports["Mesh"].get_active()
             if not self.capture or not lib.lr_start(os.fsencode(root/"web"), lan.encode(), mesh.encode(), secret.encode(),
-                                                    keys, w, h, control, sound, lan_tls, mesh_tls):
+                                                    keys, w, h, control, sound, lan_tls, mesh_tls, mesh_password):
                 raise RuntimeError("Could not listen on that address. Check port 7575.")
             for name, ip in (("LAN", lan), ("Mesh", mesh)):
                 if ip and self.transports[name].get_active() == 2:
@@ -278,6 +300,7 @@ class Window(Gtk.Window):
         finally:
             self.busy = False
             self.form.set_sensitive(True)
+            self.sync()
             self.poll()
 
     def stop(self, reason=""):
@@ -327,6 +350,16 @@ class Window(Gtk.Window):
         if s["lost"]:
             self.stop("Network address changed.")
             return True
+        # One route lost its address: close it and keep sharing on the other.
+        lost = [("Mesh" if r["route"] == "mesh" else "LAN") for r in s.get("routes", []) if r.get("lost")]
+        for name in lost:
+            lib.lr_route(ROUTES[name][0], b"", 0)
+            self.quiet = True
+            self.routes[name][0].set_active(False)
+            self.quiet = False
+            self.notice.set_text(f"Network address changed. Stopped sharing on {ROUTES[name][1]}.")
+        if lost:
+            s = json.loads(lib.lr_state(keys))
         if s == self.last:
             return True
         self.last = s

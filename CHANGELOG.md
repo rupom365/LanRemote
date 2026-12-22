@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Every host has separate switches for the local network and Cloudflare Mesh: Windows, Android, macOS and Linux. The local network is on by default. A route that is off is closed: nothing listens at its addresses, no discovery answers there, and its sessions end at once. Both off means nobody can connect.
+- macOS and Linux can share on the local network and Mesh at the same time, and switch either while sharing.
+- Tapping a text field on a controlled phone opens your keyboard, as it does for a PC.
+
 ## v3.4.0 (2026-12-22)
 
 - Use your Android phone from a computer's browser. Set a password once and connect whenever you want, without pairing. Hosting stays on and returns after a restart.

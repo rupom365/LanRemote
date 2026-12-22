@@ -569,6 +569,9 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     return replyError(res, "Enable remote access and set a required password first.", 409);
                 if (!sessions.empty()) return replyError(res, "Disconnect all viewers before pairing.", 409);
             }
+            // Local pairing finishes over the local network, so it cannot start or finish while that route is closed.
+            if ((action == "begin" || action == "approve") && !directCfg.lanOpen())
+                return replyError(res, "Turn on local network access first.", 409);
             std::string error;
             if (!directCfg.trust->manage(action, id, !test, error)) return replyError(res, error, 400);
             if (action == "revoke" || action == "blockMesh") {

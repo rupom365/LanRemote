@@ -418,6 +418,8 @@ int runUrl() {
     if (!status) return fail("LanRemote is not running. Run `lanremote start` first.");
     auto direct = status->root()["direct"];
     if (!direct.boolean("enabled", false)) return fail("Remote access is turned off. Run `lanremote lan on`.");
+    if (!direct.boolean("lanEnabled", true) && !direct.boolean("meshEnabled", false))
+        return fail("Local network and Mesh access are both off. Run `lanremote lan local on`.");
     std::string first;
     direct["addresses"].forEachArray([&](JsonVal row) { if (first.empty()) first = row.str("url"); });
     if (first.empty()) return fail("No active network connection found on this PC.");

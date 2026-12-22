@@ -29,6 +29,8 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
     let password = NSSecureTextField(), remote = NSTextField()
     let input = NSButton(checkboxWithTitle:"Allow mouse and keyboard",target:nil,action:nil)
     let sound = NSButton(checkboxWithTitle:"Share computer audio",target:nil,action:nil)
+    // Off by default: Mesh then takes paired devices only, even when the local network has a password.
+    let meshPassword = NSButton(checkboxWithTitle:"Allow password sign-in on Mesh",target:nil,action:nil)
     let notice = text(""), hint = text(""), url = text("",19,bold:true), status = text("")
     let updates = Updates()
     let tray = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
@@ -94,6 +96,10 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         add(form,screens)
         form.addArrangedSubview(button("Refresh networks and displays",#selector(refresh)))
         add(form,password)
+        meshPassword.state = UserDefaults.standard.bool(forKey:"MeshPassword") ? .on : .off
+        meshPassword.target = self
+        meshPassword.action = #selector(sync)
+        form.addArrangedSubview(meshPassword)
         let protocols = NSStackView(views:[lanTransport, meshTransport])
         protocols.orientation = .horizontal
         protocols.distribution = .fillEqually
@@ -186,22 +192,26 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         sync()
     }
     @objc func showCA(){ NSWorkspace.shared.open(URL(fileURLWithPath:keys.path+"-public")) }
-    // A route counts only when it is checked and has an address.
+    // A route counts only when it is checked and has an address. "Not connected" has no address.
     func chosen(_ box:NSButton,_ menu:NSPopUpButton) -> String {
-        (box.state == .on && box.isEnabled) ? (menu.selectedItem?.representedObject as? String ?? "") : ""
+        box.state == .on ? (menu.selectedItem?.representedObject as? String ?? "") : ""
     }
-    func sync(){
+    // Routes stay locked while Start waits for screen recording access, so what starts is what is shown.
+    @objc func sync(){
         for (box,menu) in [(lanOn,lanAddress),(meshOn,meshAddress)] {
             let ready = menu.itemArray.first?.representedObject != nil
-            box.isEnabled = ready
-            menu.isEnabled = ready && !(sharing && box.state == .on)
+            box.isEnabled = ready && !busy
+            menu.isEnabled = ready && !busy && !(sharing && box.state == .on)
         }
         let lan = !chosen(lanOn,lanAddress).isEmpty, mesh = !chosen(meshOn,meshAddress).isEmpty
-        password.placeholderString = lan ? "Password · at least 12 characters" :
-            mesh ? "Optional password · blank for paired devices only" : "Password"
-        hint.stringValue = lan && mesh ? "Use a trusted network. The password works on both networks." :
+        let meshSecret = meshPassword.state == .on
+        password.placeholderString = lan || (mesh && meshSecret) ? "Password · at least 12 characters" :
+            mesh ? "No password needed · paired devices only" : "Password"
+        hint.stringValue = lan && mesh && meshSecret ? "Use a trusted network. The password works on both networks." :
+            lan && mesh ? "Use a trusted network. Mesh viewers need a paired device." :
             lan ? "Use a trusted network. Viewers need the password or a paired device." :
-            mesh ? "Leave the password blank so only paired devices can connect." : "Turn on a network to share."
+            mesh && meshSecret ? "Viewers need the password or a paired device." :
+            mesh ? "Only paired devices can connect over Mesh." : "Turn on a network to share."
     }
     // While sharing, a checkbox opens or closes its route at once.
     @objc func route(_ box:NSButton){
@@ -216,7 +226,10 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
             } else {
                 notice.stringValue = ""
                 if !ip.isEmpty && transport.indexOfSelectedItem == 2 {transport.selectItem(at:1)}
+                UserDefaults.standard.set(box.state == .on,forKey:mesh ? "MeshRoute" : "LANRoute")
             }
+        } else {
+            UserDefaults.standard.set(box.state == .on,forKey:mesh ? "MeshRoute" : "LANRoute")
         }
         sync();poll()
     }
@@ -241,19 +254,21 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
             notice.stringValue="Refresh, choose a display and turn on a network.";return
         }
         let secret=password.stringValue, control=input.state == .on, audio=sound.state == .on
+        // The choice also covers a Mesh route switched on later while sharing.
+        let meshSecret=meshPassword.state == .on
         let lanTLS=Int32(lanTransport.indexOfSelectedItem), meshTLS=Int32(meshTransport.indexOfSelectedItem)
         UserDefaults.standard.set(lanTransport.indexOfSelectedItem > 0,forKey:"LANHTTPS")
         UserDefaults.standard.set(meshTransport.indexOfSelectedItem > 0,forKey:"MeshHTTPS")
-        UserDefaults.standard.set(lanOn.state == .on,forKey:"LANRoute")
-        UserDefaults.standard.set(meshOn.state == .on,forKey:"MeshRoute")
-        guard (lan.isEmpty && secret.isEmpty) || secret.count>=12 else {notice.stringValue="Use at least 12 characters.";return}
+        UserDefaults.standard.set(meshSecret,forKey:"MeshPassword")
+        guard (lan.isEmpty && secret.isEmpty && !meshSecret) || secret.count>=12 else {notice.stringValue="Use at least 12 characters.";return}
         if control && !AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) {
             notice.stringValue="Allow Accessibility for LanRemote or use view only.";return
         }
         busy=true;start.isEnabled=false;notice.stringValue="Waiting for screen recording access…"
+        sync()
         let attempt=generation
         Task {
-            defer {busy=false;start.isEnabled=true}
+            defer {busy=false;start.isEnabled=true;sync()}
             let cap=Capture()
             do {
                 let content=try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
@@ -271,7 +286,7 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
                     helper=process;sink=pipe.fileHandleForWriting
                 }
                 guard lr_start(files.appendingPathComponent("web").path,lan,mesh,secret,keys.path,
-                    Int32(display.width),Int32(display.height),control ? 1:0,audio ? 1:0,lanTLS,meshTLS)==1 else {
+                    Int32(display.width),Int32(display.height),control ? 1:0,audio ? 1:0,lanTLS,meshTLS,meshSecret ? 1:0)==1 else {
                     stop();notice.stringValue="Unable to listen on port 7575.";return
                 }
                 if !lan.isEmpty && lanTLS==2 {lanTransport.selectItem(at:1)}
@@ -312,6 +327,16 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         guard json != previous, let state=decode(raw) as? [String:Any] else {return}
         previous=json
         if state["lost"] as? Bool == true {stop();notice.stringValue="Network address changed.";return}
+        // One route lost its address: close it and keep sharing on the other.
+        let lost=(state["routes"] as? [[String:Any]] ?? []).filter { $0["lost"] as? Bool == true }
+        for r in lost {
+            let mesh = r["route"] as? String == "mesh"
+            let box = mesh ? meshOn : lanOn
+            _ = lr_route(mesh ? 2 : 1,"",0)
+            box.state = .off
+            notice.stringValue="Network address changed. Stopped sharing on "+(mesh ? "Cloudflare Mesh." : "Local network.")
+        }
+        if !lost.isEmpty {poll();return}
         let active=state["running"] as? Bool == true, pairing=state["pairing"] as? Bool == true
         live.isHidden = !active;form.isHidden=active
         sharing=active;sync()

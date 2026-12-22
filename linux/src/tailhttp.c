@@ -39,6 +39,8 @@ struct tailhttp_conn {
     bool chunked;
     bool response_sent;
     tailhttp_server_t *srv;
+    tailhttp_conn_t *prev;
+    tailhttp_conn_t *next;
 };
 
 struct tailhttp_server {
@@ -53,6 +55,9 @@ struct tailhttp_server {
     bool started;
     atomic_bool running;
     atomic_int active_conns;
+    // Open connections, so stop can shut them down. Guarded by conns_mu.
+    pthread_mutex_t conns_mu;
+    tailhttp_conn_t *conns;
 };
 
 #define TAILHTTP_PACER_INITIAL_YIELD_CAP_BPS (2ULL * 1024ULL * 1024ULL)
@@ -891,6 +896,26 @@ static bool accum_chunk(const uint8_t *data, size_t len, void *userdata) {
     return true;
 }
 
+// A connection stays linked while its socket is open, so stop never shuts down a reused fd.
+static void conn_link(tailhttp_conn_t *conn) {
+    tailhttp_server_t *srv = conn->srv;
+    pthread_mutex_lock(&srv->conns_mu);
+    conn->prev = NULL;
+    conn->next = srv->conns;
+    if (srv->conns) srv->conns->prev = conn;
+    srv->conns = conn;
+    pthread_mutex_unlock(&srv->conns_mu);
+}
+
+static void conn_unlink(tailhttp_conn_t *conn) {
+    tailhttp_server_t *srv = conn->srv;
+    pthread_mutex_lock(&srv->conns_mu);
+    if (conn->prev) conn->prev->next = conn->next;
+    else srv->conns = conn->next;
+    if (conn->next) conn->next->prev = conn->prev;
+    pthread_mutex_unlock(&srv->conns_mu);
+}
+
 static void *conn_worker(void *arg) {
     tailhttp_conn_t *conn = (tailhttp_conn_t *)arg;
     tailhttp_server_t *srv = conn->srv;
@@ -948,6 +973,7 @@ static void *conn_worker(void *arg) {
     lr_tls_end();
 finish:
 #endif
+    conn_unlink(conn);
     close(conn->fd);
     free(conn->rx_buf);
     free(conn);
@@ -1010,11 +1036,13 @@ static void *accept_loop(void *arg) {
             }
 
             atomic_fetch_add(&srv->active_conns, 1);
+            conn_link(conn);
             pthread_t th;
             pthread_attr_t attr;
             pthread_attr_init(&attr);
             pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
             if (pthread_create(&th, &attr, conn_worker, conn) != 0) {
+                conn_unlink(conn);
                 atomic_fetch_sub(&srv->active_conns, 1);
                 close(cfd);
                 free(conn->rx_buf);
@@ -1041,6 +1069,10 @@ tailhttp_server_t *tailhttp_create(const tailhttp_config_t *cfg) {
     srv->userdata = cfg->userdata;
     atomic_init(&srv->running, false);
     atomic_init(&srv->active_conns, 0);
+    if (pthread_mutex_init(&srv->conns_mu, NULL) != 0) {
+        free(srv);
+        return NULL;
+    }
     return srv;
 }
 
@@ -1104,15 +1136,20 @@ void tailhttp_stop(tailhttp_server_t *srv) {
         (void)ign;
     }
     pthread_join(srv->accept_thread, NULL);
+    // Nothing accepts any more: close the port at once, then end the open connections
+    // so workers blocked in a read or write return instead of waiting for their timeouts.
+    if (srv->listen_fd >= 0) {
+        close(srv->listen_fd);
+        srv->listen_fd = -1;
+    }
+    pthread_mutex_lock(&srv->conns_mu);
+    for (tailhttp_conn_t *c = srv->conns; c; c = c->next) shutdown(c->fd, SHUT_RDWR);
+    pthread_mutex_unlock(&srv->conns_mu);
     while (atomic_load(&srv->active_conns) > 0) {
         struct timespec ts = { .tv_sec = 0, .tv_nsec = 5000000L };
         nanosleep(&ts, NULL);
     }
     srv->started = false;
-    if (srv->listen_fd >= 0) {
-        close(srv->listen_fd);
-        srv->listen_fd = -1;
-    }
     if (srv->wake_pipe[0] >= 0) {
         close(srv->wake_pipe[0]);
         srv->wake_pipe[0] = -1;
@@ -1126,6 +1163,7 @@ void tailhttp_stop(tailhttp_server_t *srv) {
 void tailhttp_destroy(tailhttp_server_t *srv) {
     if (!srv) return;
     tailhttp_stop(srv);
+    pthread_mutex_destroy(&srv->conns_mu);
     free(srv);
 }
 

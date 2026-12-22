@@ -52,7 +52,7 @@ struct Direct {
     bool enabled = false, lanEnabled = true, requirePassword = true, passwordSet = false, lanOnly = true, discoverable = true;
     bool allowInput = true, allowClipboard = true, allowFiles = true;
     int port = DirectConfig::kDefaultPort;
-    std::wstring error, fingerprint;
+    std::wstring error, fingerprint, meshUrl;
     std::vector<Address> addresses;
 };
 struct Model {
@@ -328,6 +328,7 @@ Direct readDirect(JsonVal d) {
     o.allowFiles = d.boolean("allowFiles", true);
     o.error = i18n::toWide(d.str("error"));
     o.fingerprint = i18n::toWide(d.str("fingerprint"));
+    o.meshUrl = i18n::toWide(d.str("meshUrl"));
     d["addresses"].forEachArray([&](JsonVal a) {
         std::wstring label = i18n::toWide(a.str("label"));
         if (auto dot = label.find(L" \u00B7 "); dot != std::wstring::npos) label.resize(dot);
@@ -1156,8 +1157,9 @@ void pageSecurity() {
         devices.push_back(buttonRow(L"trust.remote", 0xE753, L"Pairing over Mesh", L"Review the request on the Cloudflare Mesh page.",
             L"Review", Btn::Normal, [] { page = Page::Mesh; scrollY = 0; redraw(); }));
     } else if (!d.pairSeconds) {
-        const bool ready = d.enabled && d.passwordSet && d.requirePassword;
+        const bool ready = d.enabled && d.lanEnabled && d.passwordSet && d.requirePassword;
         devices.push_back(buttonRow(L"trust.begin", 0xE8EA, L"Add trusted device",
+            !d.lanEnabled ? L"Turn on local network access first. Use the Mesh page to pair over Mesh." :
             !ready ? L"Enable remote access and require a password first." :
             !m.devices.empty() ? L"Disconnect all viewers before pairing." : L"Allow a phone or browser to connect without a password.",
             L"Add device", Btn::Primary, trustAction("begin"), ready && m.devices.empty()));
@@ -1196,9 +1198,6 @@ void pageMesh() {
     const bool ready = d.requirePassword && d.passwordSet && d.enabled;
     const bool idle = m.devices.empty();
     heading(L"Cloudflare Mesh", L"Control remote access for phones and browsers.");
-    auto adapter = std::find_if(d.addresses.begin(), d.addresses.end(), [](const Address& a) {
-        return a.label.starts_with(L"Cloudflare Mesh");
-    });
     section(L"Connection");
     rows({
         toggleRow(L"mesh.on", 0xE753, L"Allow Mesh connections",
@@ -1213,13 +1212,13 @@ void pageMesh() {
                     L"Anyone on Mesh who can reach this PC and knows your password can connect, even with a revoked key. Use a strong unique password and HTTPS.",
                     L"Allow", false, [&d] { setFlag("meshPassword", d.meshPassword, true); });
             }, d.meshPassword || (d.meshEnabled && idle)),
-        adapter == d.addresses.end() ?
+        d.meshUrl.empty() ?
             buttonRow(L"mesh.help", 0xE968, L"Connect Cloudflare One", L"Enroll the PC and phone in the same team. Use the default Mesh range.",
                 L"Setup guide", Btn::Normal, [] {
                     ShellExecuteW(nullptr, L"open", L"https://developers.cloudflare.com/cloudflare-one/setup/replace-vpn/device-to-device/", nullptr, nullptr, SW_SHOWNORMAL);
                 }) :
-            buttonRow(L"mesh.copy", 0xE968, adapter->url, L"Open in a browser or add this address in the Android app.",
-                L"Copy", Btn::Normal, copier(adapter->url))
+            buttonRow(L"mesh.copy", 0xE968, d.meshUrl, L"Open in a browser or add this address in the Android app.",
+                L"Copy", Btn::Normal, copier(d.meshUrl))
     });
     section(L"Pair over Mesh");
     if (d.pairSeconds && d.pairingMesh) {

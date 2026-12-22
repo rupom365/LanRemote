@@ -41,6 +41,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -131,6 +132,14 @@ class HostService : Service() {
             addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         }, ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch { Direct.state.collect { refresh(); session?.sourceChanged() } }
+        scope.launch {
+            // Some addresses arrive without any news from Android: a late hotspot or tethering address, a split-tunnel VPN.
+            // Checking costs one look at the interfaces. Only a difference opens or closes a port.
+            while (true) {
+                delay(15_000)
+                if (addresses().toSet() != server?.addresses) refresh()
+            }
+        }
         scope.launch { optionsChanged.collect { main.post { session?.apply { keepAwake(); playSound(wanted) } } } }
         scope.launch {
             // The helper ends when the phone restarts. Bring it back without anybody touching the phone, but do
@@ -215,9 +224,13 @@ class HostService : Service() {
         val current = server ?: return
         val addresses = addresses()
         // Only an address with a route has an open port. A route that is switched off is closed, not just refused.
-        for (failed in current.listen(addresses)) Log.w(TAG, "Port ${config.port} could not be opened at ${failed.hostAddress}")
-        status.value = Status(true, addresses.map { Address((if (door.secured(it)) "https" else "http") + "://${it.hostAddress}:${config.port}", Route.isMesh(it)) }, session?.name,
-            Direct.pilot == null && cast == null)
+        val failed = current.listen(addresses)
+        for (address in failed) Log.w(TAG, "Port ${config.port} could not be opened at ${address.hostAddress}")
+        // Show only the addresses that really listen. Another app may take the port on a network that comes later.
+        val open = current.addresses
+        status.value = Status(true, addresses.filter { it in open }.map { Address((if (door.secured(it)) "https" else "http") + "://${it.hostAddress}:${config.port}", Route.isMesh(it)) }, session?.name,
+            Direct.pilot == null && cast == null, problem = if (failed.isEmpty()) null else "Port ${config.port} is in use" +
+                (if (open.isEmpty()) "" else " at " + failed.joinToString { it.hostAddress.orEmpty() }) + ". Choose another default port in Settings.")
         runCatching { foreground() }
     }
     private fun addresses(): List<Inet4Address> = try {
@@ -577,15 +590,17 @@ class HostService : Service() {
         val note = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_link_pc).setOngoing(true).setContentIntent(open)
             .setContentTitle(viewer?.let { "In use by $it" } ?: when (reach) {
                 HostConfig.Reach.NOBODY -> "Nobody can connect"
-                HostConfig.Reach.MESH, HostConfig.Reach.WAITING_FOR_MESH -> "Available over Mesh"
-                else -> "Available on your network"
+                HostConfig.Reach.NETWORK -> "Available on your network"
+                HostConfig.Reach.MESH -> "Available over Mesh"
+                HostConfig.Reach.WAITING_FOR_NETWORK -> "Waiting for Wi-Fi"
+                HostConfig.Reach.WAITING_FOR_MESH -> "Waiting for Mesh"
             })
             .setContentText(if (viewer != null) "It can see this phone's screen." else when (reach) {
                 HostConfig.Reach.NOBODY -> "Turn on network or Mesh access in LanRemote."
                 HostConfig.Reach.NETWORK -> addresses.first { !it.mesh }.url
                 HostConfig.Reach.MESH -> addresses.first { it.mesh }.url
-                HostConfig.Reach.WAITING_FOR_NETWORK -> "Waiting for Wi-Fi"
-                HostConfig.Reach.WAITING_FOR_MESH -> "Waiting for Mesh"
+                HostConfig.Reach.WAITING_FOR_NETWORK -> status.value.problem ?: "Join a Wi-Fi network, or turn on the hotspot."
+                HostConfig.Reach.WAITING_FOR_MESH -> status.value.problem ?: "Open Cloudflare One on this phone and connect."
             })
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .apply { if (viewer != null) addAction(0, "End session", action(2, KICK)) }

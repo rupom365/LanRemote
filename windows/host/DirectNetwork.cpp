@@ -431,10 +431,13 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
     cfg.trust->status(payload.addObj("trust"));
     auto addresses = payload.addArr("addresses");
     auto urls = payload.addArr("urls");
+    std::string meshUrl;
     for (const auto& iface : ifaces) {
-        // While local network access is off, never offer an address outside Mesh.
-        if (!cfg.lanEnabled && !isMeshIP(iface.address)) continue;
         auto url = directBaseURL(iface.address, cfg.port, cfg.httpsFor(iface.address));
+        // The Mesh page needs the adapter even while Mesh is off, to tell setup apart from a closed route.
+        if (meshUrl.empty() && iface.label.starts_with("Cloudflare Mesh")) meshUrl = url;
+        // Never offer an address whose route is closed. The master switch is left out on purpose.
+        if (isMeshIP(iface.address) ? !cfg.meshEnabled : !cfg.lanEnabled) continue;
         addresses.pushObj()
             .set("interface", iface.name)
             .set("address", iface.address)
@@ -442,6 +445,7 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
             .set("url", url);
         urls.push(url);
     }
+    if (!meshUrl.empty()) payload.set("meshUrl", meshUrl);
     if (!error.empty()) payload.set("error", error);
 }
 

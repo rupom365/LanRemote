@@ -154,6 +154,16 @@ Use **Revoke** beside a device in Security to end its key-based sessions and req
 4. On Android 3.3, enter the IP in each address field and set the port separately. Each route checks for changes automatically. **Encrypted · HTTPS** means the app verified a TLS connection. **HTTP · No TLS** means the app connection is unencrypted, even if it travels through a VPN. Android can switch to HTTP without prompting when the host stops speaking TLS. Certificate validation errors stop the connection. Use trusted networks and check the tag before entering credentials. For browsers, a 3.3 host redirects a bare `IP:7575` visit to HTTPS when required. Use the full HTTPS address for the safest first connection. If a browser remembers an old HTTPS URL after you disable encryption, open the bare address again. Browser pairings belong to an origin, so pair again after changing schemes. Never bypass a certificate warning or fall back to HTTP on an untrusted network.
 5. Certificates cover the IPs present at issuance on Windows, or one selected IP on Mac and Linux. Replace after 180 days or when an address changes. Remove the old CA from viewers and verify and install the replacement. Remove unused roots when you stop using the host.
 
+## Local network and Mesh access
+
+Every host has two separate switches, so you decide where it can be reached:
+
+- **Windows:** **Network → Local network access** and **Cloudflare Mesh → Allow Mesh connections**. **Remote access** on the Dashboard still turns everything off at once. From a terminal, `lanremote lan local on|off` switches the local network only.
+- **Android:** **Available on your network** and **Available over Mesh** under **Control this phone**.
+- **Mac and Linux:** tick **Local network**, **Cloudflare Mesh** or both before **Start sharing**. Either can be switched while sharing. Mesh accepts only paired devices unless you tick **Allow password sign-in on Mesh**.
+
+Local network access is on by default and Mesh is off. A route that is off is closed: nothing listens at its addresses, the host does not answer discovery there, and its sessions and sign-ins end at once. With both off, nobody can connect.
+
 ## Optional Cloudflare Mesh access
 
 Local **Connect** continues to work without VPN software. **Via Mesh** is a separate Android connection that can use a trusted key or a host-enabled password. There is no automatic fallback. No public hostname, Internet-facing listener or forwarded port is needed.
@@ -171,7 +181,7 @@ Only the default Cloudflare Mesh IPv4 range is supported. The host reserves that
 
 - **Dashboard** turns access on or off and disconnects individual viewers.
 - **Security** changes the password, signs out every device and manages input, clipboard and file permissions separately. Turn off all three for watching only.
-- **Network** selects the TCP port and controls discovery. Use ports 1024–65535 except 17591 and 47575. After a port change, use the new address and edit saved PCs.
+- **Network** turns local network access on or off, selects the TCP port and controls discovery. Use ports 1024–65535 except 17591 and 47575. After a port change, use the new address and edit saved PCs.
 - **Display** lists monitors and offers an optional virtual display. Installing its driver requires a user-initiated GitHub download and Windows approval. Normal streaming works offline.
 - **General** manages startup, optional Windows service access and quitting. Closing the panel leaves the tray host running.
 

@@ -75,7 +75,7 @@ struct Route {
 struct Host {
     string passwordHash,web,store,sessionID,owner,pending,pendingIP;
     Route lan,mesh;
-    bool hasPassword=false,strongPassword=false,input=false,sound=false,running=false;
+    bool meshPassword=false,strongPassword=false,input=false,sound=false,running=false;
     int width=0,height=0,rtcRoute=0,pendingRoute=0;
     Time deadline{},firstFrameBy{};
     std::map<string,Record> cookies,nonces,rates;
@@ -205,7 +205,7 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,int route){
         out.set("platform","linux");
 #endif
         out.set("service","lanremote").set("version",LR_VERSION).set("name",name).set("deviceType","desktop")
-            .set("https",r.https).set("meshPassword",mesh && h.hasPassword).set("passwordRequired",true).set("passwordSet",true).set("authenticated",authorized).set("deviceTrust",true);
+            .set("https",r.https).set("meshPassword",mesh && h.meshPassword).set("passwordRequired",true).set("passwordSet",true).set("authenticated",authorized).set("deviceTrust",true);
         out.addArr("lan");
         if(path=="/api/status"){
             out.set("screenRecording",true).set("virtualDisplays",false).set("meshAudio",h.sound);
@@ -224,7 +224,7 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,int route){
         if(!rate.attempts)rate.until=now+60s;
         if(++rate.attempts>20)return error(429);
         if(path=="/api/auth"){
-            if((mesh && !h.hasPassword) || !tailhttp_const_time_eq(auth::digest(body["password"].str()).c_str(),h.passwordHash.c_str()))
+            if((mesh && !h.meshPassword) || !tailhttp_const_time_eq(auth::digest(body["password"].str()).c_str(),h.passwordHash.c_str()))
                 return error(401,"Incorrect password");
         }else{
             auto key=body["key"].str();
@@ -361,13 +361,15 @@ static void closeAll(){
     for(auto server:old)if(server)tailhttp_destroy(server);
 }
 int lr_start(const char *web,const char *lan,const char *mesh,const char *password,const char *keys,
-             int width,int height,int input,int audio,int lanTls,int meshTls){
+             int width,int height,int input,int audio,int lanTls,int meshTls,int meshPassword){
     std::lock_guard control(h.control);
     std::unique_lock lock(h.mutex);
     string lanIP=text(lan),meshIP=text(mesh),secret=text(password);
-    if(h.running || (lanIP.empty() && meshIP.empty()) || ((!lanIP.empty() || !secret.empty()) && secret.size()<12))return 0;
+    if(h.running || (lanIP.empty() && meshIP.empty()) ||
+        ((!lanIP.empty() || !secret.empty() || meshPassword) && secret.size()<12))return 0;
     h.web=text(web);h.store=text(keys);
-    h.hasPassword=!secret.empty();h.strongPassword=secret.size()>=12;
+    // Mesh takes the password only by its own choice, never because the local network has one.
+    h.meshPassword=meshPassword;h.strongPassword=secret.size()>=12;
     h.passwordHash=auth::digest(secret);h.width=width;h.height=height;h.input=input;h.sound=audio;
     h.running=true;
     bool ok=(lanIP.empty() || openRoute(LAN,lanIP,lanTls)) && (meshIP.empty() || openRoute(MESH,meshIP,meshTls));
@@ -403,21 +405,24 @@ const char *lr_state(const char *keys){
     auto d=MutJsonDoc::object();
     auto o=d.root();
     auto local=h.running?adapters():std::map<string,string>{};
-    bool lost=false,first=true;
+    bool first=true;
+    int listening=0,gone=0;
     auto routes=o.addArr("routes");
     for(int route:{LAN,MESH}){
         auto &r=h.at(route);
         if(!h.running || !r.server)continue;
-        lost=lost || local[r.ip]!=r.adapter;
         string url=r.origin(),hash=r.https?auth::hex(r.identity.fingerprint,32):"";
         auto item=routes.pushObj().set("route",route==MESH?"mesh":"lan").set("url",url);
+        listening++;
+        // A route whose address went away is lost on its own; the other route keeps serving.
+        if(local[r.ip]!=r.adapter){item.set("lost",true);gone++;}
         if(r.https)item.set("fingerprint",hash);
         // Callers that read one address get the local network when it is on.
         if(first && r.https)o.set("fingerprint",hash);
         if(first)o.set("url",url);
         first=false;
     }
-    o.set("running",h.running).set("pairing",h.deadline!=Time{}).set("lost",lost);
+    o.set("running",h.running).set("pairing",h.deadline!=Time{}).set("lost",listening>0 && gone==listening);
     if(h.rtc)o.set("viewer",h.cookies.at(h.owner).ip);
     if(!h.pending.empty())o.set("code",auth::fingerprint(h.pending)).set("peer",h.pendingIP);
     auto list=o.addArr("devices");

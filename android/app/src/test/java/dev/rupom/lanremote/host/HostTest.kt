@@ -251,7 +251,7 @@ class HostTest {
                 Thread.sleep(200)
                 assertTrue(server.listen(listOf(ip("127.0.0.2"))).isEmpty())
                 assertEquals(setOf(ip("127.0.0.2")), server.addresses)
-                assertThrows("The port is closed, not refusing", java.net.ConnectException::class.java) { Socket("127.0.0.1", port).close() }
+                assertClosedSoon("127.0.0.1", port)
                 open.getOutputStream().write("GET / HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n".toByteArray())
                 assertTrue(String(open.getInputStream().readBytes()).endsWith("page"))
             }
@@ -259,9 +259,16 @@ class HostTest {
             assertTrue(server.listen(listOf(ip("127.0.0.1"), ip("127.0.0.2"))).isEmpty())
             assertEquals("Back when the switch comes back", "page", page("127.0.0.1", port))
             server.listen(emptyList())
-            for (address in listOf("127.0.0.1", "127.0.0.2"))
-                assertThrows(java.net.ConnectException::class.java) { Socket(address, port).close() }
+            for (address in listOf("127.0.0.1", "127.0.0.2")) assertClosedSoon(address, port)
         }
+    }
+    /** The port is closed, not refusing. Linux lets go of a listener a moment after close(), once its waiting thread wakes. */
+    private fun assertClosedSoon(address: String, port: Int) {
+        repeat(20) {
+            try { Socket(address, port).close() } catch (_: java.net.ConnectException) { return }
+            Thread.sleep(50)
+        }
+        throw AssertionError("$address:$port still accepts connections")
     }
     @Test fun slotsAreSharedByEveryListener() {
         val port = java.net.ServerSocket(0).use { it.localPort }
