@@ -83,15 +83,22 @@ class HostActivity : AppCompatActivity() {
         page.addView(line("Control this phone", 30, true).apply { letterSpacing = -0.035f })
         page.addView(line("Open a page on your computer, enter a password and use this phone from there."))
         gap(14)
+        // The status can lag a switch by a moment. An address whose switch is off is not shown.
+        val addresses = status.addresses.filter { if (it.mesh) config.mesh else config.lan }
         card {
             row {
                 stretch(column().apply {
                     addView(line(if (status.running) "On" else "Off", 20, true))
                     addView(line(when {
                         status.viewer != null -> "In use by ${status.viewer}"
-                        status.running && status.addresses.isEmpty() -> "Waiting for Wi-Fi"
-                        status.running -> "Ready on your network"
-                        else -> "Nobody can connect"
+                        !status.running -> "Nobody can connect"
+                        else -> when (HostConfig.Reach.of(config.lan, config.mesh, addresses.any { !it.mesh }, addresses.any { it.mesh })) {
+                            HostConfig.Reach.NOBODY -> "Nobody can connect. Turn on network or Mesh access below."
+                            HostConfig.Reach.NETWORK -> "Ready on your network"
+                            HostConfig.Reach.MESH -> "Ready over Mesh"
+                            HostConfig.Reach.WAITING_FOR_NETWORK -> "Waiting for Wi-Fi"
+                            HostConfig.Reach.WAITING_FOR_MESH -> "Waiting for Mesh"
+                        }
                     }, 14))
                 })
                 addView(MaterialSwitch(context).apply {
@@ -101,13 +108,13 @@ class HostActivity : AppCompatActivity() {
                     setOnClickListener { if (isChecked) { isChecked = false; askToTurnOn() } else turnOff() }
                 })
             }
-            for (address in status.addresses) addView(line(address.url, 19, true).apply {
+            for (address in addresses) addView(line(address.url, 19, true).apply {
                 typeface = Typeface.MONOSPACE
                 setTextIsSelectable(true)
                 setPadding(0, dp(12), 0, dp(2))
             })
-            if (status.addresses.any { !it.mesh }) addView(line("Type this address in a browser on the same Wi-Fi, and bookmark it.", 13))
-            if (status.addresses.any { it.mesh }) addView(line("The address that starts with 100 works anywhere through your Cloudflare Mesh.", 13))
+            if (addresses.any { !it.mesh }) addView(line("Type this address in a browser on the same Wi-Fi, and bookmark it.", 13))
+            if (addresses.any { it.mesh }) addView(line("The address that starts with 100 works anywhere through your Cloudflare Mesh.", 13))
             if (status.viewer != null) addView(button("End session", false) { HostService.start(this@HostActivity, HostService.KICK) })
         }
         val paused = config.enabled && !StayAwake.exempt(this)
@@ -135,9 +142,11 @@ class HostActivity : AppCompatActivity() {
         section("How it works")
         card { direct(status) }
 
-        section("Cloudflare Mesh")
+        section("Access")
         card {
-            val connected = status.addresses.any { it.mesh }
+            toggle("Available on your network", if (config.lan) "Computers on the same Wi-Fi, Ethernet, hotspot or USB connection can connect."
+                else "Off. Only Cloudflare Mesh can be used, if it is on.", config.lan) { config.lan = it; settingsChanged() }
+            val connected = addresses.any { it.mesh }
             toggle("Available over Mesh", when {
                 !config.mesh -> "Use this phone away from home, through your own Cloudflare Mesh."
                 !status.running -> "Turn hosting on to see the address."
@@ -207,13 +216,13 @@ class HostActivity : AppCompatActivity() {
     }
 
     private fun LinearLayout.encryption() {
-        toggle("HTTPS on your local network", "Protects the page itself, so nobody on the network can change it.", config.lanHttps) { on ->
+        if (config.lan) toggle("HTTPS on your local network", "Protects the page itself, so nobody on the network can change it.", config.lanHttps) { on ->
             encrypt(on) { config.lanHttps = on }
         }
         if (config.mesh) toggle("HTTPS over Mesh", "Mesh is already encrypted by Cloudflare. This adds protection up to the phone.", config.meshHttps) { on ->
             encrypt(on) { config.meshHttps = on }
         }
-        if (!config.lanHttps && !(config.mesh && config.meshHttps)) return addView(line("Video, touch and typing are always encrypted, and the password is never sent.", 13))
+        if (!(config.lan && config.lanHttps) && !(config.mesh && config.meshHttps)) return addView(line("Video, touch and typing are always encrypted, and the password is never sent.", 13))
         val print = config.authority?.let { runCatching { Certificates.fingerprint(Certificates.read(android.util.Base64.decode(it, 0))) }.getOrNull() } ?: return
         addView(line("Each computer has to trust this phone's certificate once. Open the address there and follow the steps. The fingerprint must be:", 14))
         addView(line(print, 13, true).apply { typeface = Typeface.MONOSPACE; setTextIsSelectable(true) })

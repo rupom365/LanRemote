@@ -378,6 +378,35 @@ class HTTPContract(unittest.TestCase):
         self.direct(enabled=False)
         with self.assertRaises(OSError): socket.create_connection(('127.0.0.1',q),timeout=1)
         self.assertEqual(self.request()[0],200)
+    def refused(self, p):
+        # A closed route looks like a closed port: no connection, or one that ends before any answer.
+        try:
+            with Wire(p) as c:
+                c.send(self.header('/api/hello', port=p)); c.read_more()
+        except (ConnectionError, EOFError): return True
+        return False
+    def test_local_network_switch(self):
+        p, token = self.enable(); cookie = {'Cookie': 'tr_direct=' + token}
+        self.assertTrue(self.direct(p)['lanEnabled'])
+        # Mesh keeps the listener up. Loopback counts as local network in test mode.
+        self.assertTrue(self.direct(p, meshEnabled=True)['meshEnabled'])
+        with Wire(p) as kept:
+            kept.send(self.header('/api/status', headers=cookie, port=p)); self.assertEqual(kept.response()[0], 200)
+            self.assertFalse(self.direct(p, lanEnabled=False)['lanEnabled'])
+            with self.assertRaises((ConnectionError, EOFError)):
+                kept.send(self.header('/api/status', headers=cookie, port=p)); kept.response()
+        # Refused during the TCP handshake, before TLS or HTTP.
+        with self.assertRaises(ConnectionRefusedError): socket.create_connection(('127.0.0.1', p), timeout=5)
+        with socket.socket() as probe, self.assertRaises(OSError): probe.bind(('127.0.0.1', p))
+        self.assertTrue(self.direct(p, lanEnabled=True)['lanEnabled'])
+        self.assertEqual(self.request('/api/hello', port=p)[0], 200)
+        self.assertEqual(self.request('/api/status', headers=cookie, port=p)[0], 401)
+        cfg = self.direct(p, lanEnabled=False, meshEnabled=False)
+        self.assertTrue(cfg['enabled'] and not cfg['lanEnabled'] and not cfg['meshEnabled'])
+        self.assertTrue(self.refused(p))
+        with socket.socket() as probe: probe.bind(('127.0.0.1', p))
+        self.direct(p, lanEnabled=True)
+        self.assertEqual(self.request(port=p)[0], 200)
     def test_api_body_limits(self):
         # /api/settings is forbidden in test mode after body parsing; no settings are written.
         for path,limit,accepted in [('/api/settings',512*1024,403),('/api/clipboard',4*1024*1024,400)]:

@@ -18,16 +18,18 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
     try? JSONSerialization.jsonObject(with:Data(String(cString:pointer).utf8))
 }
 @MainActor final class Panel:NSObject, NSApplicationDelegate, NSWindowDelegate {
-    let window = NSWindow(contentRect:NSRect(x:0,y:0,width:560,height:700),
+    let window = NSWindow(contentRect:NSRect(x:0,y:0,width:560,height:740),
                           styleMask:[.titled,.closable,.miniaturizable],backing:.buffered,defer:false)
-    let host = column(), form = column(), live = column(), client = column()
-    let address = NSPopUpButton(), screens = NSPopUpButton(), devices = NSPopUpButton()
+    let host = column(), routes = column(), form = column(), live = column(), client = column()
+    let lanAddress = NSPopUpButton(), meshAddress = NSPopUpButton(), screens = NSPopUpButton(), devices = NSPopUpButton()
+    let lanOn = NSButton(checkboxWithTitle:"Local network",target:nil,action:nil)
+    let meshOn = NSButton(checkboxWithTitle:"Cloudflare Mesh",target:nil,action:nil)
     let lanTransport = NSPopUpButton(), meshTransport = NSPopUpButton(), ca = text("")
     var exportCA:NSButton!
     let password = NSSecureTextField(), remote = NSTextField()
     let input = NSButton(checkboxWithTitle:"Allow mouse and keyboard",target:nil,action:nil)
     let sound = NSButton(checkboxWithTitle:"Share computer audio",target:nil,action:nil)
-    let notice = text(""), url = text("",19,bold:true), status = text("")
+    let notice = text(""), hint = text(""), url = text("",19,bold:true), status = text("")
     let updates = Updates()
     let tray = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
     let tabs = NSSegmentedControl(labels:["Share this Mac","Connect to a computer"],
@@ -39,6 +41,8 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
     var previous = ""
     var pending = ""
     var busy = false
+    var sharing = false
+    var strong = false
     var generation = 0
     let files = Bundle.main.resourceURL!
     let keys = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0]
@@ -70,15 +74,25 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         add(box,tabs)
         add(box,host)
         add(box,client)
+        host.addArrangedSubview(text("Share your screen",23,bold:true))
+        add(host,hint)
+        // The route rows stay visible while sharing so a route can be switched off or on live.
+        routes.spacing = 8
+        add(host,routes)
+        lanOn.state = (UserDefaults.standard.object(forKey:"LANRoute") as? Bool ?? true) ? .on : .off
+        meshOn.state = UserDefaults.standard.bool(forKey:"MeshRoute") ? .on : .off
+        for (check,menu) in [(lanOn,lanAddress),(meshOn,meshAddress)] {
+            check.target = self
+            check.action = #selector(route(_:))
+            check.widthAnchor.constraint(equalToConstant:150).isActive = true
+            menu.setContentHuggingPriority(.defaultLow,for:.horizontal)
+            let row = NSStackView(views:[check,menu])
+            row.orientation = .horizontal
+            add(routes,row)
+        }
         add(host,form)
-        form.addArrangedSubview(text("Share your screen",23,bold:true))
-        add(form,text("Use a trusted network. Leave the Mesh password blank for paired access only."))
-        address.target = self
-        address.action = #selector(network)
-        add(form,address)
         add(form,screens)
         form.addArrangedSubview(button("Refresh networks and displays",#selector(refresh)))
-        password.placeholderString = "LAN password · at least 12 characters"
         add(form,password)
         let protocols = NSStackView(views:[lanTransport, meshTransport])
         protocols.orientation = .horizontal
@@ -156,21 +170,56 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
     func applicationWillTerminate(_ notification: Notification){stop()}
     @objc func tab(){client.isHidden = tabs.selectedSegment==0;host.isHidden = !client.isHidden}
     @objc func refresh(){
-        address.removeAllItems()
+        lanAddress.removeAllItems();meshAddress.removeAllItems()
         for a in decode(lr_addresses()) as? [[String:Any]] ?? [] {
             guard let ip = a["ip"] as? String, let name = a["name"] as? String else {continue}
-            address.addItem(withTitle:ip+"   ·   "+name+(lr_network(ip)==2 ? "   ·   Mesh":""))
-            address.lastItem?.representedObject = ip
+            let menu = lr_network(ip)==2 ? meshAddress : lanAddress
+            menu.addItem(withTitle:ip+"   ·   "+name)
+            menu.lastItem?.representedObject = ip
         }
+        for menu in [lanAddress,meshAddress] where menu.numberOfItems == 0 {menu.addItem(withTitle:"Not connected")}
         screens.removeAllItems()
         for (i,screen) in NSScreen.screens.enumerated(){
             screens.addItem(withTitle:"\(i+1)   ·   "+screen.localizedName)
             screens.lastItem?.representedObject = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
         }
-        network()
+        sync()
     }
     @objc func showCA(){ NSWorkspace.shared.open(URL(fileURLWithPath:keys.path+"-public")) }
-    @objc func network(){password.placeholderString = lr_network(address.selectedItem?.representedObject as? String ?? "") == 2 ? "Optional Mesh password" : "LAN password · at least 12 characters"}
+    // A route counts only when it is checked and has an address.
+    func chosen(_ box:NSButton,_ menu:NSPopUpButton) -> String {
+        (box.state == .on && box.isEnabled) ? (menu.selectedItem?.representedObject as? String ?? "") : ""
+    }
+    func sync(){
+        for (box,menu) in [(lanOn,lanAddress),(meshOn,meshAddress)] {
+            let ready = menu.itemArray.first?.representedObject != nil
+            box.isEnabled = ready
+            menu.isEnabled = ready && !(sharing && box.state == .on)
+        }
+        let lan = !chosen(lanOn,lanAddress).isEmpty, mesh = !chosen(meshOn,meshAddress).isEmpty
+        password.placeholderString = lan ? "Password · at least 12 characters" :
+            mesh ? "Optional password · blank for paired devices only" : "Password"
+        hint.stringValue = lan && mesh ? "Use a trusted network. The password works on both networks." :
+            lan ? "Use a trusted network. Viewers need the password or a paired device." :
+            mesh ? "Leave the password blank so only paired devices can connect." : "Turn on a network to share."
+    }
+    // While sharing, a checkbox opens or closes its route at once.
+    @objc func route(_ box:NSButton){
+        let mesh = box === meshOn
+        let transport = mesh ? meshTransport : lanTransport
+        let ip = chosen(box,mesh ? meshAddress : lanAddress)
+        if sharing {
+            if (box.state == .on && ip.isEmpty) || lr_route(mesh ? 2 : 1,ip,Int32(transport.indexOfSelectedItem)) == 0 {
+                box.state = box.state == .on ? .off : .on
+                notice.stringValue = !mesh && !strong ? "Stop sharing and set a password of at least 12 characters to add the local network." :
+                    "Could not listen on that address. Check port 7575."
+            } else {
+                notice.stringValue = ""
+                if !ip.isEmpty && transport.indexOfSelectedItem == 2 {transport.selectItem(at:1)}
+            }
+        }
+        sync();poll()
+    }
     @objc func viewer(){
         var value = remote.stringValue.trimmingCharacters(in:.whitespacesAndNewlines)
         let scheme = value.hasPrefix("https://") ? "https" : "http"
@@ -186,16 +235,18 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         NSWorkspace.shared.open(link)
     }
     @objc func begin(){
-        guard !busy,capture==nil,let ip=address.selectedItem?.representedObject as? String,
+        let lan=chosen(lanOn,lanAddress), mesh=chosen(meshOn,meshAddress)
+        guard !busy,capture==nil,!lan.isEmpty || !mesh.isEmpty,
             let id=screens.selectedItem?.representedObject as? UInt32 else {
-            notice.stringValue="Refresh and choose a display and private address.";return
+            notice.stringValue="Refresh, choose a display and turn on a network.";return
         }
         let secret=password.stringValue, control=input.state == .on, audio=sound.state == .on
-        let transport = lr_network(ip) == 2 ? meshTransport : lanTransport
-        let tls=Int32(transport.indexOfSelectedItem)
+        let lanTLS=Int32(lanTransport.indexOfSelectedItem), meshTLS=Int32(meshTransport.indexOfSelectedItem)
         UserDefaults.standard.set(lanTransport.indexOfSelectedItem > 0,forKey:"LANHTTPS")
         UserDefaults.standard.set(meshTransport.indexOfSelectedItem > 0,forKey:"MeshHTTPS")
-        guard (lr_network(ip)==2 && secret.isEmpty) || secret.count>=12 else {notice.stringValue="Use at least 12 characters.";return}
+        UserDefaults.standard.set(lanOn.state == .on,forKey:"LANRoute")
+        UserDefaults.standard.set(meshOn.state == .on,forKey:"MeshRoute")
+        guard (lan.isEmpty && secret.isEmpty) || secret.count>=12 else {notice.stringValue="Use at least 12 characters.";return}
         if control && !AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt":true] as CFDictionary) {
             notice.stringValue="Allow Accessibility for LanRemote or use view only.";return
         }
@@ -219,11 +270,13 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
                     try process.run()
                     helper=process;sink=pipe.fileHandleForWriting
                 }
-                guard lr_start(files.appendingPathComponent("web").path,ip,secret,keys.path,
-                    Int32(display.width),Int32(display.height),control ? 1:0,audio ? 1:0,tls)==1 else {
+                guard lr_start(files.appendingPathComponent("web").path,lan,mesh,secret,keys.path,
+                    Int32(display.width),Int32(display.height),control ? 1:0,audio ? 1:0,lanTLS,meshTLS)==1 else {
                     stop();notice.stringValue="Unable to listen on port 7575.";return
                 }
-                if tls==2 {transport.selectItem(at:1)}
+                if !lan.isEmpty && lanTLS==2 {lanTransport.selectItem(at:1)}
+                if !mesh.isEmpty && meshTLS==2 {meshTransport.selectItem(at:1)}
+                strong=secret.count>=12
                 password.stringValue="";notice.stringValue="";poll()
             } catch {
                 cap.stop();stop();notice.stringValue="Check Screen Recording access. "+error.localizedDescription
@@ -261,13 +314,21 @@ private func decode(_ pointer:UnsafePointer<CChar>) -> Any? {
         if state["lost"] as? Bool == true {stop();notice.stringValue="Network address changed.";return}
         let active=state["running"] as? Bool == true, pairing=state["pairing"] as? Bool == true
         live.isHidden = !active;form.isHidden=active
-        let hash=state["fingerprint"] as? String
-        ca.isHidden=hash==nil
-        exportCA.isHidden=hash==nil
-        ca.stringValue=hash.map { "CA SHA-256\n"+String($0.prefix(32))+"\n"+String($0.suffix(32)) } ?? ""
-        url.stringValue=state["url"] as? String ?? ""
+        sharing=active;sync()
+        let served=state["routes"] as? [[String:Any]] ?? []
+        // Each route has its own certificate, so show one fingerprint per HTTPS route.
+        let hashes=served.compactMap { r -> String? in
+            guard let hash=r["fingerprint"] as? String else {return nil}
+            let name=r["route"] as? String == "mesh" ? "Cloudflare Mesh" : "Local network"
+            return name+" CA SHA-256\n"+String(hash.prefix(32))+"\n"+String(hash.suffix(32))
+        }
+        ca.isHidden=hashes.isEmpty
+        exportCA.isHidden=hashes.isEmpty
+        ca.stringValue=hashes.joined(separator:"\n")
+        url.stringValue=served.compactMap { $0["url"] as? String }.joined(separator:"\n")
         pending=state["code"] as? String ?? ""
-        status.stringValue=pairing ? "Choose Pair with PC within two minutes." : "Waiting for a viewer"
+        status.stringValue=pairing ? "Choose Pair with PC within two minutes." :
+            served.isEmpty ? "Turn on a network to accept viewers." : "Waiting for a viewer"
         if let peer=state["peer"] as? String {status.stringValue="Compare with \(peer)   ·   \(pending)"}
         if let viewer=state["viewer"] as? String {status.stringValue="Connected from "+viewer}
         pair.isHidden=pairing || state["viewer"] != nil

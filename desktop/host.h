@@ -7,8 +7,12 @@ extern "C" {
 const char *lr_version(void);
 const char *lr_addresses(void);
 int lr_network(const char *address);
-int lr_start(const char *web, const char *ip, const char *password, const char *keys,
-             int width, int height, int input, int audio, int tls);
+// Routes use lr_network values: 1 is the local network, 2 is Cloudflare Mesh.
+// An empty address leaves that route off. tls is 0 for HTTP, 1 for HTTPS, 2 to replace the CA.
+int lr_start(const char *web, const char *lan, const char *mesh, const char *password, const char *keys,
+             int width, int height, int input, int audio, int lanTls, int meshTls);
+// While sharing, an empty address closes the route and ends its sessions; an address opens it.
+int lr_route(int route, const char *ip, int tls);
 void lr_stop(void);
 const char *lr_state(const char *keys);
 int lr_command(const char *keys, const char *action, const char *code);

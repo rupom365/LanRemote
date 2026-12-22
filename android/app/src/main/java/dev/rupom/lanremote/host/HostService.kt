@@ -36,9 +36,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import dev.rupom.lanremote.BuildConfig
 import dev.rupom.lanremote.R
-import dev.rupom.lanremote.net.Endpoint
 import dev.rupom.lanremote.net.LanNetworks
-import dev.rupom.lanremote.net.isLocal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -100,6 +98,7 @@ class HostService : Service() {
         if (!config.enabled || config.password == null) { stopSelf(); return START_NOT_STICKY }
         val current = server
         if (current == null) open() else if (current.port != config.port) move()
+        discovery()
         refresh()
         return START_STICKY
     }
@@ -115,7 +114,6 @@ class HostService : Service() {
                 else "Port ${config.port} is in use. Choose another default port in Settings.")
             return stopSelf()
         }
-        beacon = runCatching { LanNetworks.unbound(this) { Beacon(door) }.also { it.start() } }.onFailure { Log.w(TAG, "Discovery is off", it) }.getOrNull()
         multicast = applicationContext.getSystemService(WifiManager::class.java)?.createMulticastLock("LanRemote:host")
             ?.apply { setReferenceCounted(false) }
         listenForBroadcasts()
@@ -150,8 +148,24 @@ class HostService : Service() {
         }
     }
 
-    /** Sockets keep the network that the app is bound to when they are made. This one has to outlive every change. */
-    private fun listen() = LanNetworks.unbound(this) { HostServer(config.port, page(this), door, greeting = HostTls::greeting) }.also { it.start() }
+    /** Sockets keep the network that the app is bound to when they are made. These have to outlive every change. */
+    private fun listen(): HostServer {
+        val next = HostServer(config.port, page(this), door, greeting = HostTls::greeting) { LanNetworks.unbound(this, it) }
+        val wanted = addresses()
+        // Failing at every address means another app has the port. With nowhere to listen yet, that shows up later.
+        if (wanted.isNotEmpty() && next.listen(wanted).size == wanted.size) {
+            next.close()
+            throw java.io.IOException("Port ${config.port} is in use")
+        }
+        return next
+    }
+    /** Discovery belongs to network access. With that off, the phone does not answer there at all. */
+    private fun discovery() {
+        if (server == null || !config.lan) { beacon?.close(); beacon = null }
+        else if (beacon == null) beacon = runCatching { LanNetworks.unbound(this) { Beacon(door) }.also { it.start() } }
+            .onFailure { Log.w(TAG, "Discovery is off", it) }.getOrNull()
+        listenForBroadcasts()
+    }
     /** The owner chose another port in Settings. */
     private fun move() {
         session?.end("The connection settings were changed on the phone.", atPhone = true)
@@ -168,7 +182,8 @@ class HostService : Service() {
         override fun onReceive(c: Context, i: Intent) { listenForBroadcasts(); session?.report() }
     }
     private val tethering = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { main.postDelayed(::refresh, 1500) }
+        // The address can come a little after the news, and only an address that is known has an open port.
+        override fun onReceive(c: Context, i: Intent) { main.postDelayed(::refresh, 1500); main.postDelayed(::refresh, 5000) }
     }
     private val displays = object : DisplayManager.DisplayListener {
         override fun onDisplayChanged(id: Int) { if (id == Display.DEFAULT_DISPLAY) measure() }
@@ -192,13 +207,16 @@ class HostService : Service() {
     }
     /** Receiving broadcasts costs battery, so only do it while somebody may be looking for the phone. */
     private fun listenForBroadcasts() {
-        val on = getSystemService(PowerManager::class.java).isInteractive
+        val on = beacon != null && getSystemService(PowerManager::class.java).isInteractive
         multicast?.run { if (on) acquire() else if (isHeld) release() }
     }
 
     private fun refresh() {
-        if (server == null) return
-        status.value = Status(true, addresses().map { Address((if (door.secured(it)) "https" else "http") + "://${it.hostAddress}:${config.port}", Route.isMesh(it)) }, session?.name,
+        val current = server ?: return
+        val addresses = addresses()
+        // Only an address with a route has an open port. A route that is switched off is closed, not just refused.
+        for (failed in current.listen(addresses)) Log.w(TAG, "Port ${config.port} could not be opened at ${failed.hostAddress}")
+        status.value = Status(true, addresses.map { Address((if (door.secured(it)) "https" else "http") + "://${it.hostAddress}:${config.port}", Route.isMesh(it)) }, session?.name,
             Direct.pilot == null && cast == null)
         runCatching { foreground() }
     }
@@ -210,8 +228,8 @@ class HostService : Service() {
     /** What [HostServer] may ask. Called on its threads. */
     private val door = object : HostServer.Host {
         override fun route(local: Inet4Address): Route? {
+            if (!Route.allowed(local, config.lan, config.mesh)) return null
             val mesh = Route.isMesh(local)
-            if (if (mesh) !config.mesh else !Endpoint(local.hostAddress.orEmpty(), 7575).isLocal()) return null
             val manager = getSystemService(ConnectivityManager::class.java)
             val usable = LanNetworks.lanNetworks(manager)
             for (network in manager.allNetworks) {
@@ -283,7 +301,7 @@ class HostService : Service() {
         private val secure = offer.secure
         /** Ends a session that the new settings would not have allowed. */
         fun settingsChanged() {
-            if (mesh && !config.mesh || secure != (if (mesh) config.meshHttps else config.lanHttps))
+            if (!(if (mesh) config.mesh else config.lan) || secure != (if (mesh) config.meshHttps else config.lanHttps))
                 end("The connection settings were changed on the phone.", atPhone = true)
         }
         @Volatile private var encoder: ScreenEncoder? = null
@@ -554,9 +572,21 @@ class HostService : Service() {
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE)
         fun action(id: Int, name: String) = PendingIntent.getService(this, id,
             Intent(this, HostService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
+        val addresses = status.value.addresses
+        val reach = HostConfig.Reach.of(config.lan, config.mesh, addresses.any { !it.mesh }, addresses.any { it.mesh })
         val note = NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_link_pc).setOngoing(true).setContentIntent(open)
-            .setContentTitle(if (viewer != null) "In use by $viewer" else "Available on your network")
-            .setContentText(if (viewer != null) "It can see this phone's screen." else status.value.addresses.firstOrNull()?.url ?: "Waiting for Wi-Fi")
+            .setContentTitle(viewer?.let { "In use by $it" } ?: when (reach) {
+                HostConfig.Reach.NOBODY -> "Nobody can connect"
+                HostConfig.Reach.MESH, HostConfig.Reach.WAITING_FOR_MESH -> "Available over Mesh"
+                else -> "Available on your network"
+            })
+            .setContentText(if (viewer != null) "It can see this phone's screen." else when (reach) {
+                HostConfig.Reach.NOBODY -> "Turn on network or Mesh access in LanRemote."
+                HostConfig.Reach.NETWORK -> addresses.first { !it.mesh }.url
+                HostConfig.Reach.MESH -> addresses.first { it.mesh }.url
+                HostConfig.Reach.WAITING_FOR_NETWORK -> "Waiting for Wi-Fi"
+                HostConfig.Reach.WAITING_FOR_MESH -> "Waiting for Mesh"
+            })
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .apply { if (viewer != null) addAction(0, "End session", action(2, KICK)) }
             .addAction(0, "Turn off hosting", action(3, OFF)).build()

@@ -419,11 +419,21 @@ internal object Pilot {
         @Synchronized fun under(x: Int, y: Int): String = try {
             main.removeCallbacks(release)
             main.postDelayed(release, IDLE)
+            val fresh = ui == null
             val ui = ui ?: open().also { ui = it }
             // Without events there is nothing that would tell the cache about changes.
             if (Build.VERSION.SDK_INT >= 34) ui.clearCache()
             budget = 500
-            find(ui, x, y)
+            var found = find(ui, x, y)
+            // A new connection sees nothing for a moment. A single question, such as after a tap, would get nothing.
+            for (i in 0 until 8) {
+                if (!fresh || found.isNotEmpty()) break
+                SystemClock.sleep(60)
+                if (Build.VERSION.SDK_INT >= 34) ui.clearCache()
+                budget = 500
+                found = find(ui, x, y)
+            }
+            found
         } catch (e: Exception) {
             System.err.println("Pointer lookup failed: $e")
             close()

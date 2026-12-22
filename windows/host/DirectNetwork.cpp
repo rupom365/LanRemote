@@ -195,6 +195,10 @@ bool DirectConfig::httpsFor(std::string_view address) const {
     return isMeshIP(address) ? meshHttps : lanHttps;
 }
 
+bool DirectConfig::routeOpen(std::string_view address) const {
+    return isMeshIP(address) ? meshOpen() : lanOpen();
+}
+
 bool isPrivatePeerAddress(std::string_view ipIn) {
     std::string ip = toLower(std::string(ipIn));
     if (auto pct = ip.find('%'); pct != std::string::npos) ip.resize(pct);
@@ -251,6 +255,7 @@ DirectConfig loadDirectConfig() {
     auto sub = doc["directNetwork"];
     if (!sub.isObject()) return cfg;
     cfg.enabled = sub.boolean("enabled", true);
+    cfg.lanEnabled = sub.boolean("lanEnabled", true);
     int port = sub.i32("port", int(DirectConfig::kDefaultPort));
     cfg.port = isValidDirectPort(port) ? static_cast<uint16_t>(port) : DirectConfig::kDefaultPort;
     cfg.token = sub.str("token");
@@ -291,6 +296,7 @@ bool saveDirectConfig(const DirectConfig& cfg, std::string* err) {
     return settings::update([&](MutJsonVal root) {
         auto sub = root.addObj("directNetwork");
         sub.set("enabled", cfg.enabled)
+           .set("lanEnabled", cfg.lanEnabled)
            .set("port", cfg.port)
            .set("token", cfg.token)
            .set("requirePassword", cfg.requirePassword)
@@ -405,6 +411,7 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
     auto ifaces = listDirectInterfaces();
     if (cfg.identity) payload.set("fingerprint", toHex(cfg.identity->fingerprint, 32));
     payload.set("enabled", cfg.enabled)
+           .set("lanEnabled", cfg.lanEnabled)
            .set("port", cfg.port)
            .set("requirePassword", cfg.requirePassword)
            .set("passwordSet", cfg.passwordSet())
@@ -425,6 +432,8 @@ void writeDirectStatus(MutJsonVal payload, const DirectConfig& cfg, const std::s
     auto addresses = payload.addArr("addresses");
     auto urls = payload.addArr("urls");
     for (const auto& iface : ifaces) {
+        // While local network access is off, never offer an address outside Mesh.
+        if (!cfg.lanEnabled && !isMeshIP(iface.address)) continue;
         auto url = directBaseURL(iface.address, cfg.port, cfg.httpsFor(iface.address));
         addresses.pushObj()
             .set("interface", iface.name)

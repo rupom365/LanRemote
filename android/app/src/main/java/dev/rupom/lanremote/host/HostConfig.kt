@@ -27,6 +27,10 @@ internal class HostConfig private constructor(private val context: Context) {
     var startOnBoot: Boolean
         get() = prefs.getBoolean("boot", true)
         set(v) = flag("boot", v)
+    /** Reachable on the local network: Wi-Fi, Ethernet, the phone's own hotspot and USB tethering. */
+    var lan: Boolean
+        get() = prefs.getBoolean("lan", true)
+        set(v) = flag("lan", v)
     /** Reachable through the owner's Cloudflare Mesh as well. Off until the owner wants it. */
     var mesh: Boolean
         get() = prefs.getBoolean("mesh", false)
@@ -90,6 +94,21 @@ internal class HostConfig private constructor(private val context: Context) {
         JSONObject().put("salt", v.salt).put("iterations", v.iterations).put("stored", v.stored).put("server", v.server)
     private fun read(o: JSONObject) =
         HostAuth.Verifier(o.getString("salt"), o.getInt("iterations"), o.getString("stored"), o.getString("server"))
+
+    /** Who can reach the phone while hosting is on, for the hosting page and the notification. */
+    enum class Reach {
+        NOBODY, NETWORK, MESH, WAITING_FOR_NETWORK, WAITING_FOR_MESH;
+        companion object {
+            /** [lan] and [mesh] are the switches. [onNetwork] and [onMesh] say whether such an address is served right now. */
+            fun of(lan: Boolean, mesh: Boolean, onNetwork: Boolean, onMesh: Boolean) = when {
+                !lan && !mesh -> NOBODY
+                lan && onNetwork -> NETWORK
+                mesh && onMesh -> MESH
+                lan -> WAITING_FOR_NETWORK
+                else -> WAITING_FOR_MESH
+            }
+        }
+    }
 
     companion object {
         const val MIN_PASSWORD = 8

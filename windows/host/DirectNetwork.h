@@ -21,7 +21,8 @@ constexpr size_t kMaxPasswordLength = 128;
 // LAN sharing configuration (persisted under "directNetwork" in settings.json).
 struct DirectConfig {
     static constexpr uint16_t kDefaultPort = 7575;
-    bool enabled = true;
+    bool enabled = true;     // master switch for both routes
+    bool lanEnabled = true;  // local network route (every address outside Mesh)
     uint16_t port = kDefaultPort;
     // Credential generation for invalidating in-flight password checks. Never a cookie.
     std::shared_ptr<DeviceTrust> trust = std::make_shared<DeviceTrust>();
@@ -32,6 +33,11 @@ struct DirectConfig {
     std::string passwordSalt; // hex
     std::string passwordHash; // hex PBKDF2-HMAC-SHA256
     bool meshEnabled = false, meshPassword = false;
+    bool lanOpen() const { return enabled && lanEnabled; }
+    bool meshOpen() const { return enabled && meshEnabled; }
+    // A closed route must look like a closed port, so the listener only runs while one is open.
+    bool reachable() const { return lanOpen() || meshOpen(); }
+    bool routeOpen(std::string_view localAddress) const;
     bool lanHttps = false, meshHttps = false;
     bool anyHttps() const { return lanHttps || meshHttps; }
     bool httpsFor(std::string_view address) const;

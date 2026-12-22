@@ -359,6 +359,7 @@ std::string errorFrom(const HttpResult& res, const char* fallback) {
 void printLanSummary(JsonVal direct) {
     const bool enabled = direct.boolean("enabled", false);
     std::fprintf(stdout, "Remote access: %s\n", enabled ? "on" : "off");
+    std::fprintf(stdout, "Local network access: %s\n", direct.boolean("lanEnabled", true) ? "on" : "off");
     std::fprintf(stdout, "Port:          %d\n", direct.i32("port", int(DirectConfig::kDefaultPort)));
     const bool requirePw = direct.boolean("requirePassword", true);
     const bool pwSet = direct.boolean("passwordSet", false);
@@ -395,6 +396,7 @@ void printHelp() {
         "  lanremote status                   Show addresses, security settings and connected devices\n"
         "  lanremote url                      Print the address to open on another device\n"
         "  lanremote lan on|off               Turn remote access on or off\n"
+        "  lanremote lan local on|off         Allow devices on this network to connect\n"
         "  lanremote lan port <N>             Change the port (1024-65535)\n"
         "  lanremote lan view-only on|off     Allow watching only (no mouse / keyboard)\n"
         "  lanremote password <new-password>  Set the connection password\n"
@@ -485,6 +487,12 @@ int runLan(const std::vector<std::string>& args) {
         if (!p) return fail("Usage: lanremote lan port <number between 1024 and 65535>");
         doc.root().set("port", *p);
         return postDirect(doc.dump(), "Port changed.");
+    }
+    if (sub == "local") {
+        auto v = onOff(args, 3);
+        if (!v) return fail("Usage: lanremote lan local on|off");
+        doc.root().set("lanEnabled", *v);
+        return postDirect(doc.dump(), *v ? "Local network access is on." : "Local network access is off.");
     }
     if (sub == "view-only") {
         auto v = onOff(args, 3);

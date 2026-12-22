@@ -1,6 +1,7 @@
 package dev.rupom.lanremote.host
 
 import dev.rupom.lanremote.net.Endpoint
+import dev.rupom.lanremote.net.isLocal
 import dev.rupom.lanremote.net.isMesh
 import org.json.JSONException
 import org.json.JSONObject
@@ -57,6 +58,12 @@ internal class Route(val network: Long, val prefix: Int, val mesh: Boolean = fal
         if (mesh) isMesh(peer) else Signal.sameSubnet(local.address, peer.address, prefix)
     companion object {
         fun isMesh(address: InetAddress) = Endpoint(address.hostAddress.orEmpty(), 7575).isMesh()
+        /**
+         * Whether the owner's switches let this phone serve a local address at all, before Android is asked which
+         * network owns it. Mesh addresses follow [mesh]. Private ones, including the hotspot and tethering, follow [lan].
+         */
+        fun allowed(local: InetAddress, lan: Boolean, mesh: Boolean) =
+            if (isMesh(local)) mesh else lan && Endpoint(local.hostAddress.orEmpty(), 7575).isLocal()
     }
 }
 internal class Offer(val peer: String, val local: String, val route: Route, val secure: Boolean, val sdp: String, val device: String?,
@@ -65,13 +72,15 @@ internal class Offer(val peer: String, val local: String, val route: Route, val 
 internal class PageFile(val type: String, val body: ByteArray)
 
 /**
- * Serves the viewer page and the sign-in. It listens on every interface because addresses change,
- * but answers only devices in the same local subnet.
+ * Serves the viewer page and the sign-in. It listens only at the addresses it is given, one socket each, so a
+ * route that is switched off has no open port. It still answers only devices in the same local subnet.
  */
 internal class HostServer(
     val port: Int, private val files: Map<String, PageFile>, private val host: Host, private val patience: Int = 5000,
     /** Tells without reading it whether a connection starts with TLS. */
-    private val greeting: (Socket, Int) -> Boolean = { _, _ -> false }
+    private val greeting: (Socket, Int) -> Boolean = { _, _ -> false },
+    /** Runs the making of listening sockets, so they can be kept free of the network the app is bound to. */
+    private val unbound: (() -> Unit) -> Unit = { it() }
 ) : Closeable {
     interface Host {
         fun route(local: Inet4Address): Route?
@@ -92,7 +101,9 @@ internal class HostServer(
     }
     private class Refusal(val status: String, val code: String, message: String) : Exception(message)
 
-    private val listener = ServerSocket()
+    private val listeners = HashMap<InetAddress, ServerSocket>()
+    private var closed = false
+    /** Shared by every listener, so more addresses do not mean more connections. */
     private val slots = Semaphore(16)
     private val watchdog = ScheduledThreadPoolExecutor(1) { Thread(it, "phone-watchdog").apply { isDaemon = true } }.apply { removeOnCancelPolicy = true }
     private val peers = ConcurrentHashMap<InetAddress, Int>()
@@ -100,17 +111,36 @@ internal class HostServer(
     /** Random id of the browser tab that has the phone. It may replace its own session, for example after a dropout. */
     @Volatile private var owner = ""
 
-    init {
+    /**
+     * Listens at exactly these addresses: it opens the port where it is missing and closes it where the address is gone.
+     * Connections that were already accepted stay. Returns the addresses where the port could not be opened.
+     */
+    @Synchronized fun listen(addresses: Collection<InetAddress>): List<InetAddress> {
+        if (closed) return emptyList()
+        val wanted = addresses.toSet()
+        for (gone in listeners.keys.filter { it !in wanted }) listeners.remove(gone)?.let { runCatching { it.close() } }
+        val missing = wanted.filter { it !in listeners }
+        val failed = mutableListOf<InetAddress>()
+        if (missing.isNotEmpty()) unbound { for (address in missing) open(address)?.let { listeners[address] = it } ?: failed.add(address) }
+        return failed
+    }
+    /** The addresses with an open port. */
+    @get:Synchronized val addresses: Set<InetAddress> get() = listeners.keys.toSet()
+
+    private fun open(address: InetAddress): ServerSocket? {
+        val listener = ServerSocket()
         try {
             listener.reuseAddress = true
-            listener.bind(InetSocketAddress(port), 32)
-        } catch (e: Exception) {
-            listener.close()
-            throw e
+            listener.bind(InetSocketAddress(address, port), 32)
+        } catch (_: java.io.IOException) {
+            runCatching { listener.close() }
+            return null
         }
+        accept(listener)
+        return listener
     }
 
-    fun start() = thread(name = "phone-host", isDaemon = true) {
+    private fun accept(listener: ServerSocket) = thread(name = "phone-host", isDaemon = true) {
         while (!listener.isClosed) {
             val socket = try { listener.accept() } catch (_: Exception) { if (listener.isClosed) break else continue }
             val peer = socket.inetAddress
@@ -153,7 +183,7 @@ internal class HostServer(
 
     private fun answer(socket: Socket, local: Inet4Address, route: Route, secured: Boolean, tls: Boolean) {
         val scheme = if (tls) "https" else "http"
-        val authority = local.hostAddress + if (listener.localPort == (if (tls) 443 else 80)) "" else ":${listener.localPort}"
+        val authority = local.hostAddress + if (port == (if (tls) 443 else 80)) "" else ":$port"
         val input = Deadline(socket, patience).buffered()
         fun reply(status: String, type: String, body: ByteArray) {
             val headers = "HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${body.size}\r\n" +
@@ -271,8 +301,10 @@ internal class HostServer(
         }
         error("Header too long")
     }
-    override fun close() {
-        listener.close()
+    @Synchronized override fun close() {
+        closed = true
+        for (listener in listeners.values) runCatching { listener.close() }
+        listeners.clear()
         watchdog.shutdownNow()
     }
 

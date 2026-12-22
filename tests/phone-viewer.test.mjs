@@ -191,6 +191,13 @@ test('inside the Android app the picture fills the screen and Back goes to the o
   v.ids.full.click(); assert.ok(v.document.body.hasAttribute('data-full'), 'there is nothing else to show')
   port.onmessage({ data: 'back' }); assert.deepEqual(v.take(), ['back']); assert.deepEqual(out.splice(0), ['back-ok'])
   v.picture(1920, 864); assert.deepEqual(out.splice(0), ['orient landscape'])
+  // A tap with a finger on a text field of the phone brings up this phone's keyboard.
+  const p = v.ids.picture; v.take(); v.asked(); out.length = 0
+  p.onpointerdown(v.mouse(.3, .4, { pointerId: 7, pointerType: 'touch' })); p.onpointerup(v.mouse(.3, .4, { pointerId: 7, pointerType: 'touch', type: 'pointerup' }))
+  assert.deepEqual(v.asked(), ['o 0.30000 0.40000'], 'asks what the tap landed on')
+  v.link().channel.onmessage({ data: 'o text 0.1 0.35 0.9 0.45' }); assert.ok(out.includes('show-ime'), 'opens the keyboard')
+  out.length = 0; p.onpointerdown(v.mouse(.3, .4, { pointerId: 8, pointerType: 'touch' })); p.onpointerup(v.mouse(.3, .4, { pointerId: 8, pointerType: 'touch', type: 'pointerup' }))
+  v.asked(); v.link().channel.onmessage({ data: 'o click 0.1 0.35 0.9 0.45' }); assert.ok(!out.includes('show-ime'), 'not for a button')
   v.ids.disconnect.click(); assert.ok(out.includes('orient free') && out.includes('close') && v.sent.includes('stop'))
 })
 

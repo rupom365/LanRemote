@@ -74,9 +74,9 @@ std::string directOwner(const Req& req) {
     return directPeerIP(req);
 }
 bool isDirectAuthorized(const Req& req, const DirectConfig& cfg) {
-    if (!cfg.enabled) return false;
     const bool mesh = isMeshIP(req.remote_addr) || isMeshIP(req.local_addr);
-    if (mesh && (!cfg.meshEnabled || !cfg.requirePassword || !isMeshIP(req.remote_addr) || !isMeshIP(req.local_addr))) return false;
+    if (!(mesh ? cfg.meshOpen() : cfg.lanOpen())) return false;
+    if (mesh && (!cfg.requirePassword || !isMeshIP(req.remote_addr) || !isMeshIP(req.local_addr))) return false;
     if (!cfg.requirePassword) return true;
     const auto* login = cfg.trust->findLogin(directOwner(req));
     return cfg.passwordSet() && login && (mesh ? login->meshPeer == req.remote_addr && (cfg.meshPassword || !login->device.empty()) : login->meshPeer.empty());
@@ -159,6 +159,9 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             if (!directCfg.token.empty()) saveDirectConfig(directCfg);
         }
     }
+    // Route state for the accept and discovery threads, which must not wait on `mutex`.
+    std::atomic_bool lanRoute{directCfg.lanOpen()}, meshRoute{directCfg.meshOpen()},
+        answerDiscovery{directCfg.lanOpen() && directCfg.discoverable};
     std::string directError;
     std::string lastSessionError;
     uint64_t lastSessionErrorAtMs = 0;
@@ -240,14 +243,17 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         auto publishConfig = [&] {
             if (next.identity != directCfg.identity || next.encryptionChanged(directCfg) || !next.enabled || next.token != directCfg.token || next.requirePassword != directCfg.requirePassword)
                 next.trust->resetSessions();
-            if (!next.meshEnabled && next.trust->pairingMesh) next.trust->cancel();
+            if (next.trust->pairingMesh ? !next.meshEnabled : !next.lanOpen()) next.trust->cancel();
             std::erase_if(next.trust->logins, [&](const auto& l) {
-                return !l.meshPeer.empty() && (!next.meshEnabled || (!next.meshPassword && l.device.empty()));
+                return l.meshPeer.empty() ? !next.lanOpen() : (!next.meshEnabled || (!next.meshPassword && l.device.empty()));
             });
             directCfg = next;
+            lanRoute = next.lanOpen();
+            meshRoute = next.meshOpen();
+            answerDiscovery = next.lanOpen() && next.discoverable;
             directError.clear();
         };
-        if (!next.enabled) {
+        if (!next.reachable()) {
             if (persist && !saveDirectConfig(next, applyErr)) return false;
             if (directServer) directServer->stop();
             if (directThread.joinable()) directThread.join();
@@ -261,8 +267,11 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         if (directServer && boundDirectPort == next.port) {
             if (persist && !saveDirectConfig(next, applyErr)) return false;
             directBindPending.store(false, std::memory_order_release);
-            std::lock_guard lock(mutex);
-            publishConfig();
+            {
+                std::lock_guard lock(mutex);
+                publishConfig();
+            }
+            directServer->dropRefused();
             return true;
         }
 
@@ -274,6 +283,10 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
             directError = err;
             return false;
         }
+        // A closed route refuses the TCP handshake, so its addresses look like a closed port.
+        srv->admit = [&](std::string_view localAddress) {
+            return (isMeshIP(localAddress) ? meshRoute : lanRoute).load();
+        };
         // Select the protocol from the socket destination before reading any client data.
         srv->tls = [&](std::string_view localAddress) {
             std::lock_guard lock(mutex);
@@ -286,6 +299,13 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 std::lock_guard lock(mutex);
                 cfgCopy = directCfg;
             }
+            const std::string peer = directPeerIP(r);
+            const bool mesh = isMeshIP(peer) || isMeshIP(r.local_addr);
+            // Second line behind the accept check: a closed route closes without answering.
+            if (!(mesh ? cfgCopy.meshOpen() : cfgCopy.lanOpen())) {
+                res.status = 0;
+                return HR::Handled;
+            }
             if (!cfgCopy.enabled || cfgCopy.httpsFor(r.local_addr) != r.secure || (r.secure && r.tlsIdentity != cfgCopy.identity.get())) {
                 replyError(res, "Remote access is turned off on this PC.", 403);
                 return HR::Handled;
@@ -295,8 +315,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 replyError(res, "Open LanRemote using this PC's IP address.", 403);
                 return HR::Handled;
             }
-            const std::string peer = directPeerIP(r);
-            if (isMeshIP(peer) || isMeshIP(r.local_addr)) {
+            if (mesh) {
                 if (!cfgCopy.meshEnabled || !cfgCopy.requirePassword || !cfgCopy.passwordSet() ||
                     !isMeshIP(peer) || !isMeshIP(r.local_addr) || (r.path == "/api/auth" && !cfgCopy.meshPassword)) {
                     replyError(res, "Check Mesh access and password sign-in on the PC.", 403);
@@ -451,7 +470,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 authFailures.erase(peer);
                 // The password or session secret may have changed while we were hashing.
                 if (directCfg.httpsFor(r.local_addr) != r.secure || (r.secure && r.tlsIdentity != directCfg.identity.get()) ||
-                    (isMeshIP(peer) && (!directCfg.meshEnabled || !directCfg.meshPassword)) ||
+                    (isMeshIP(peer) ? !directCfg.meshEnabled || !directCfg.meshPassword : !directCfg.lanEnabled) ||
                     directCfg.token != cfgCopy.token || !directCfg.requirePassword || !directCfg.enabled)
                     return replyAuthError(res, "Settings changed. Please retry.", 401);
                 const auto cookie = directCfg.trust->issue({}, isMeshIP(peer) ? peer : std::string{});
@@ -516,6 +535,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         boundDirectPort = next.port;
         directBindPending.store(false, std::memory_order_release);
         directThread = std::move(nextThread);
+        directServer->dropRefused(); // connections accepted before the new routes were published
         return true;
     };
 
@@ -593,6 +613,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 if (body[key].isBool()) target = body.boolean(key);
             };
             flag("enabled", next.enabled);
+            flag("lanEnabled", next.lanEnabled);
             flag("requirePassword", next.requirePassword);
             flag("discoverable", next.discoverable);
             flag("allowInput", next.allowInput);
@@ -649,9 +670,11 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 return replyError(res, applyErr.empty() ? "Could not apply the new settings" : applyErr, 500);
             }
             std::lock_guard lock(mutex);
-            if (revokeDirect || (prev.meshPassword && !next.meshPassword) || !next.meshEnabled || (prev.meshAudio && !next.meshAudio)) {
+            const bool endMesh = revokeDirect || (prev.meshPassword && !next.meshPassword) || !next.meshEnabled || (prev.meshAudio && !next.meshAudio);
+            const bool endLan = revokeDirect || !next.lanOpen();
+            if (endMesh || endLan) {
                 for (auto it = sessions.begin(); it != sessions.end(); ) {
-                    if (it->second.direct && (revokeDirect || isMeshIP(it->second.peer))) {
+                    if (it->second.direct && (isMeshIP(it->second.peer) ? endMesh : endLan)) {
                         revoked.push_back(std::move(it->second.session));
                         it = sessions.erase(it);
                     } else {
@@ -705,7 +728,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         return false;
     }
     localHost = "127.0.0.1:" + std::to_string(port);
-    if (!test && directCfg.enabled) {
+    if (!test && directCfg.reachable()) {
         std::lock_guard dlock(directServerMutex);
         if (!applyDirectConfigLocked(directCfg, false)) {
             directBindPending.store(true, std::memory_order_release);
@@ -718,6 +741,13 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
         SOCKET sock = INVALID_SOCKET;
         unsigned backoff = 0;
         while (!stop.stop_requested() && !quitting) {
+            // Keep the port closed while this PC may not be found on the local network.
+            if (!answerDiscovery) {
+                if (sock != INVALID_SOCKET) ::closesocket(sock);
+                sock = INVALID_SOCKET;
+                Sleep(200);
+                continue;
+            }
             if (sock == INVALID_SOCKET) {
                 if (backoff > 0) { --backoff; Sleep(200); continue; }
                 sock = ::socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -751,7 +781,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                 std::lock_guard lock(mutex);
                 cfgCopy = directCfg;
             }
-            if (!cfgCopy.enabled || !cfgCopy.discoverable || isMeshIP(ipBuf)) continue;
+            if (!cfgCopy.lanOpen() || !cfgCopy.discoverable || isMeshIP(ipBuf)) continue;
             if (cfgCopy.lanOnly && !isPrivatePeerAddress(ipBuf)) continue;
             auto doc = MutJsonDoc::object();
             doc.root().set("service", "lanremote")
@@ -834,7 +864,7 @@ bool serve(bool test, std::atomic_bool& quitting, void* fixtureWindow, const cha
                     std::lock_guard lock(mutex);
                     retryCfg = directCfg;
                 }
-                if (!retryCfg.enabled) {
+                if (!retryCfg.reachable()) {
                     directBindPending.store(false, std::memory_order_release);
                 } else if (!directServer || boundDirectPort != retryCfg.port) {
                     applyDirectConfigLocked(retryCfg, false);

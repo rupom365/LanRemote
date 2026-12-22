@@ -49,7 +49,7 @@ struct Direct {
     int pairSeconds = 0;
     Trusted pending;
     std::vector<Trusted> trusted;
-    bool enabled = false, requirePassword = true, passwordSet = false, lanOnly = true, discoverable = true;
+    bool enabled = false, lanEnabled = true, requirePassword = true, passwordSet = false, lanOnly = true, discoverable = true;
     bool allowInput = true, allowClipboard = true, allowFiles = true;
     int port = DirectConfig::kDefaultPort;
     std::wstring error, fingerprint;
@@ -317,6 +317,7 @@ Direct readDirect(JsonVal d) {
     o.pending = device(trust["pending"]);
     trust["devices"].forEachArray([&](JsonVal v) { o.trusted.push_back(device(v)); });
     o.enabled = d.boolean("enabled", false);
+    o.lanEnabled = d.boolean("lanEnabled", true);
     o.port = d.i32("port", int(DirectConfig::kDefaultPort));
     o.requirePassword = d.boolean("requirePassword", true);
     o.passwordSet = d.boolean("passwordSet", false);
@@ -408,6 +409,8 @@ void setFlag(const char* key, bool& field, bool value) {
     d.root().set(key, value);
     postDirect(d);
 }
+// One shared action type for every switch keeps the panel small.
+Action flip(const char* key, bool& field) { return [key, &field] { setFlag(key, field, !field); }; }
 void postLocal(const wchar_t* method, std::wstring path, std::string body, std::wstring okToast) {
     ++writeEpoch;
     background([=] {
@@ -450,7 +453,10 @@ void allowFirewall() {
         else if (code != ERROR_CANCELLED) toast(L"Could not update Windows Firewall.", true);
     });
 }
-void copyText(const std::wstring& s, const wchar_t* message = L"Address copied") {
+void copyText(const std::wstring& s, const wchar_t* message = L"Address copied");
+// Shared action types for buttons keep the panel small.
+Action copier(std::wstring text, const wchar_t* message = L"Address copied") { return [=] { copyText(text, message); }; }
+void copyText(const std::wstring& s, const wchar_t* message) {
     if (!OpenClipboard(wnd)) return;
     EmptyClipboard();
     if (HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (s.size() + 1) * sizeof(wchar_t))) {
@@ -923,15 +929,16 @@ const Address* currentAddress() {
 void pageDashboard() {
     auto& d = m.direct;
     const bool needPw = d.requirePassword && !d.passwordSet, noNet = d.addresses.empty(), bad = !d.error.empty();
-    const bool ready = d.enabled && !needPw && !noNet && !bad;
+    const bool closed = !d.lanEnabled && !d.meshEnabled;
+    const bool ready = d.enabled && !needPw && !noNet && !bad && !closed;
     TextOpt large; large.size = 30; large.weight = 600;
     TextOpt label; label.size = 14; label.weight = 600;
     TextOpt detail; detail.size = 13;
     text(m.name.empty() ? i18n::toWide(deviceName()) : m.name, cx, cy, cw - 210, 42, th.ink, large);
     text(L"Remote access", cx + cw - 174, cy, 120, 42, th.ink, label);
-    toggle(cx + cw - 44, cy + 9, d.enabled, L"d.master", [&d] { setFlag("enabled", d.enabled, !d.enabled); });
+    toggle(cx + cw - 44, cy + 9, d.enabled, L"d.master", flip("enabled", d.enabled));
     cy += 46;
-    const auto status = !d.enabled ? L"Access is off" : bad ? L"Connection error" : noNet ? L"Offline" :
+    const auto status = !d.enabled || closed ? L"Access is off" : bad ? L"Connection error" : noNet ? L"Offline" :
                         needPw ? L"Setup required" : m.devices.empty() ? L"Ready to connect" : L"Sharing this screen";
     rt->FillEllipse({{cx + 5, cy + 10}, 4, 4}, ink(ready ? th.good : bad ? th.bad : d.enabled ? th.warn : th.off));
     text(status, cx + 18, cy, cw - 24, 20, th.muted);
@@ -941,6 +948,10 @@ void pageDashboard() {
                L"", L"", {});
     else if (bad)
         banner(0xE7BA, L"Remote access couldn't start", d.error, th.bad, th.badTint, L"Change port", L"d.port", openPort);
+    else if (closed)
+        banner(0xE7E8, L"Nobody can connect: turn on local network or Mesh access.", L"", th.warn, th.warnTint);
+    else if (!d.lanEnabled)
+        banner(0xE701, L"Local network access is off.", L"", th.muted, th.hover);
     else if (noNet)
         banner(0xE701, L"No network connection", L"Connect this PC to Wi-Fi or Ethernet.", th.warn, th.warnTint, L"", L"", {});
     if (d.enabled && needPw)
@@ -954,7 +965,7 @@ void pageDashboard() {
         banner(0xE785, L"Connecting without a password", L"Anyone on your network can see and control this PC.", th.warn, th.warnTint,
                L"Turn on password", L"d.reqpw", [&d] { if (d.passwordSet) setFlag("requirePassword", d.requirePassword, true); else openPassword(); });
 
-    if (d.enabled && !noNet && !bad) {
+    if (d.enabled && !noNet && !bad && !closed) {
         auto* a = currentAddress();
         const std::wstring url = a->url;
         const bool many = d.addresses.size() > 1;
@@ -978,7 +989,7 @@ void pageDashboard() {
         fill(copy, 7, hot(L"d.copy") ? 0xACF2E5 : 0x7DE3CE);
         glyph(0xE8C8, left + 13, by, 18, kBtnH, 0x0F332F, 15);
         text(L"Copy address", left + 38, by, bw - 40, kBtnH, 0x0F332F, label);
-        hit(copy, L"d.copy", [url] { copyText(url); });
+        hit(copy, L"d.copy", copier(url));
         const auto open = box(left + bw + 10, by, 112, kBtnH);
         if (hot(L"d.open")) fill(open, 7, 0x30515A);
         stroke(open, 7, 0x52777B);
@@ -1008,7 +1019,7 @@ void pageDashboard() {
         section(L"Session controls");
         rows({
             toggleRow(L"d.input", 0xE962, L"Mouse and keyboard", d.allowInput ? L"Connected devices can control this PC." : L"Remote input is off.",
-                      d.allowInput, [&d] { setFlag("allowInput", d.allowInput, !d.allowInput); }),
+                      d.allowInput, flip("allowInput", d.allowInput)),
             buttonRow(L"d.security", 0xE72E, L"Security", d.requirePassword ? (needPw ? L"Waiting for a password." : L"Password required for new devices.") : L"Anyone on the network can connect.",
                       L"Manage", Btn::Normal, [] { page = Page::Security; scrollY = 0; redraw(); })
         });
@@ -1050,6 +1061,7 @@ void manageTrust(std::string action, std::string id = {}) {
     postLocal(L"POST", L"/api/trust/manage", b.dump(),
               action == "approve" ? L"Device trusted" : action == "revoke" ? L"Trust revoked" : L"");
 }
+Action trustAction(std::string action, std::string id = {}) { return [=] { manageTrust(action, id); }; }
 
 std::wstring deviceCode(const std::string& id) {
     auto code = i18n::toWide(id.substr(0, 12));
@@ -1148,16 +1160,16 @@ void pageSecurity() {
         devices.push_back(buttonRow(L"trust.begin", 0xE8EA, L"Add trusted device",
             !ready ? L"Enable remote access and require a password first." :
             !m.devices.empty() ? L"Disconnect all viewers before pairing." : L"Allow a phone or browser to connect without a password.",
-            L"Add device", Btn::Primary, [] { manageTrust("begin"); }, ready && m.devices.empty()));
+            L"Add device", Btn::Primary, trustAction("begin"), ready && m.devices.empty()));
     } else {
         devices.push_back(buttonRow(L"trust.stop", 0xE823, L"Pairing open for " + std::to_wstring(d.pairSeconds) + L"s",
-            L"Choose Pair with PC on the sign-in screen. Viewing is paused.", L"Cancel", Btn::Normal, [] { manageTrust("cancel"); }));
+            L"Choose Pair with PC on the sign-in screen. Viewing is paused.", L"Cancel", Btn::Normal, trustAction("cancel")));
         if (!d.pending.id.empty()) {
             auto code = deviceCode(d.pending.id);
             devices.push_back(buttonRow(L"trust.approve", 0xE73E, L"Match code  " + code, d.pending.name, L"Review", Btn::Primary,
                 [id=d.pending.id, code] {
                     confirm(L"Trust this device?", L"Only approve if " + code + L" appears on your device. It will be able to connect without the password.",
-                            L"Approve", false, [id] { manageTrust("approve", id); });
+                            L"Approve", false, trustAction("approve", id));
                 }));
         }
     }
@@ -1166,16 +1178,16 @@ void pageSecurity() {
         devices.push_back(buttonRow(L"trust." + code, 0xE8EA, item.name, code, L"Revoke", Btn::Danger,
             [id=item.id, code] {
                 confirm(L"Revoke trust?", L"Disconnect sessions signed in with " + code + L" and require the password next time.",
-                        L"Revoke", true, [id] { manageTrust("revoke", id); });
+                        L"Revoke", true, trustAction("revoke", id));
             }));
     }
     rows(devices);
     section(L"Device permissions");
     rows({
         toggleRow(L"s.input", 0xE962, L"Control mouse and keyboard", d.allowInput ? L"Devices can click and type on this PC." : L"View only: devices can watch but not control.", d.allowInput,
-                  [&d] { setFlag("allowInput", d.allowInput, !d.allowInput); }),
-        toggleRow(L"s.clip", 0xE77F, L"Share the clipboard", L"Copy on one device and paste on the other.", d.allowClipboard, [&d] { setFlag("allowClipboard", d.allowClipboard, !d.allowClipboard); }),
-        toggleRow(L"s.files", 0xE8B7, L"Transfer files", L"Send files to this PC and download from it.", d.allowFiles, [&d] { setFlag("allowFiles", d.allowFiles, !d.allowFiles); }),
+                  flip("allowInput", d.allowInput)),
+        toggleRow(L"s.clip", 0xE77F, L"Share the clipboard", L"Copy on one device and paste on the other.", d.allowClipboard, flip("allowClipboard", d.allowClipboard)),
+        toggleRow(L"s.files", 0xE8B7, L"Transfer files", L"Send files to this PC and download from it.", d.allowFiles, flip("allowFiles", d.allowFiles)),
     });
 }
 
@@ -1192,7 +1204,7 @@ void pageMesh() {
         toggleRow(L"mesh.on", 0xE753, L"Allow Mesh connections",
             !ready ? L"Enable access and require a password in Security first." :
             d.meshEnabled ? L"Turn off to end all Mesh sessions immediately." : L"Allow connections through Cloudflare One.",
-            d.meshEnabled, [&d] { setFlag("meshEnabled", d.meshEnabled, !d.meshEnabled); }, d.meshEnabled || (ready && idle)),
+            d.meshEnabled, flip("meshEnabled", d.meshEnabled), d.meshEnabled || (ready && idle)),
         toggleRow(L"mesh.password", 0xE72E, L"Allow password sign-in",
             d.meshPassword ? L"Turning this off ends current Mesh sessions." : L"Let unpaired Mesh viewers use the PC password.",
             d.meshPassword, [&d] {
@@ -1207,19 +1219,19 @@ void pageMesh() {
                     ShellExecuteW(nullptr, L"open", L"https://developers.cloudflare.com/cloudflare-one/setup/replace-vpn/device-to-device/", nullptr, nullptr, SW_SHOWNORMAL);
                 }) :
             buttonRow(L"mesh.copy", 0xE968, adapter->url, L"Open in a browser or add this address in the Android app.",
-                L"Copy", Btn::Normal, [url=adapter->url] { copyText(url); })
+                L"Copy", Btn::Normal, copier(adapter->url))
     });
     section(L"Pair over Mesh");
     if (d.pairSeconds && d.pairingMesh) {
         std::vector<Row> requests;
         requests.push_back(buttonRow(L"mesh.cancel", 0xE823, L"Pairing open for " + std::to_wstring(d.pairSeconds) + L"s",
-            L"Select Pair with PC in the browser or app. Viewing is paused.", L"Cancel", Btn::Normal, [] { manageTrust("cancel"); }));
+            L"Select Pair with PC in the browser or app. Viewing is paused.", L"Cancel", Btn::Normal, trustAction("cancel")));
         if (!d.pending.id.empty()) {
             auto code = deviceCode(d.pending.id);
             requests.push_back(buttonRow(L"mesh.review", 0xE73E, L"Match code  " + code, d.pending.name, L"Review", Btn::Primary,
                 [id=d.pending.id, code] {
                     confirm(L"Trust this device over Mesh?", L"Approve only if " + code + L" matches. This grants password-free local and Mesh access.",
-                            L"Approve", false, [id] { manageTrust("approveMesh", id); });
+                            L"Approve", false, trustAction("approveMesh", id));
                 }));
         }
         rows(requests);
@@ -1227,7 +1239,7 @@ void pageMesh() {
         rows({buttonRow(L"mesh.begin", 0xE8EA, L"Add a phone or browser",
             !idle ? L"Disconnect viewers first." : d.pairSeconds ? L"Finish local pairing in Security first." :
             L"Open a two-minute window and compare codes here.", L"Pair device", Btn::Primary,
-            [] { manageTrust("beginMesh"); }, ready && idle && d.meshEnabled && !d.pairSeconds)});
+            trustAction("beginMesh"), ready && idle && d.meshEnabled && !d.pairSeconds)});
     }
     section(L"Remote permissions");
     auto permission = [](bool allowed, const wchar_t* detail) -> std::wstring {
@@ -1235,13 +1247,13 @@ void pageMesh() {
     };
     rows({
         toggleRow(L"mesh.input", 0xE962, L"Mouse and keyboard", permission(d.allowInput,L"Leave off for view-only access."), d.meshInput,
-            [&d] { setFlag("meshInput", d.meshInput, !d.meshInput); }, d.meshInput || (idle && d.allowInput)),
+            flip("meshInput", d.meshInput), d.meshInput || (idle && d.allowInput)),
         toggleRow(L"mesh.audio", 0xE767, L"PC sound", L"Turning off sound ends current Mesh sessions.", d.meshAudio,
-            [&d] { setFlag("meshAudio", d.meshAudio, !d.meshAudio); }, d.meshAudio || idle),
+            flip("meshAudio", d.meshAudio), d.meshAudio || idle),
         toggleRow(L"mesh.clip", 0xE77F, L"Clipboard", permission(d.allowClipboard,L"Allow clipboard sharing over Mesh."), d.meshClipboard,
-            [&d] { setFlag("meshClipboard", d.meshClipboard, !d.meshClipboard); }, d.meshClipboard || (idle && d.allowClipboard)),
+            flip("meshClipboard", d.meshClipboard), d.meshClipboard || (idle && d.allowClipboard)),
         toggleRow(L"mesh.files", 0xE8B7, L"File transfers", permission(d.allowFiles,L"Allow uploads and downloads over Mesh."), d.meshFiles,
-            [&d] { setFlag("meshFiles", d.meshFiles, !d.meshFiles); }, d.meshFiles || (idle && d.allowFiles))
+            flip("meshFiles", d.meshFiles), d.meshFiles || (idle && d.allowFiles))
     });
     section(L"Device access");
     if (!idle) { Row r; r.title = L"Disconnect viewers before granting more access."; rows({r}); }
@@ -1252,7 +1264,7 @@ void pageMesh() {
             [id=item.id, code, on=item.mesh] {
                 if (on) manageTrust("blockMesh", id);
                 else confirm(L"Allow remote access?", L"The device with code " + code + L" can connect over Mesh with the permissions above.",
-                             L"Allow", false, [id] { manageTrust("grantMesh", id); });
+                             L"Allow", false, trustAction("grantMesh", id));
             }, item.mesh || (ready && idle)));
     }
     if (devices.empty()) devices.push_back(buttonRow(L"mesh.pair", 0xE72E, L"No approved devices yet",
@@ -1266,9 +1278,12 @@ void pageNetwork() {
     if (!d.error.empty()) banner(0xE7BA, L"Remote access couldn't start", d.error, th.bad, th.badTint, L"Change port", L"n.fix", openPort);
     section(L"Connection");
     rows({
+        toggleRow(L"n.lan", 0xE968, L"Local network access",
+                  d.lanEnabled ? L"Devices on this network can connect." : L"Off. Only Cloudflare Mesh can be used, if it is on.",
+                  d.lanEnabled, flip("lanEnabled", d.lanEnabled)),
         buttonRow(L"n.port", 0xE839, L"Port " + std::to_wstring(d.port), L"Changing the port also changes the connection address.", L"Change", Btn::Normal, openPort),
         toggleRow(L"n.disc", 0xE701, L"Network discovery", L"Show this PC under Nearby devices in LanRemote.", d.discoverable,
-                  [&d] { setFlag("discoverable", d.discoverable, !d.discoverable); }),
+                  flip("discoverable", d.discoverable)),
         m.firewallOpen ? [] { Row r; r.icon = 0xEA18; r.title = L"Windows Firewall"; r.sub = L"LanRemote is allowed."; return r; }()
                        : buttonRow(L"n.fw", 0xEA18, L"Windows Firewall", L"Other devices may be blocked until you allow LanRemote.", elevatedBusy ? L"Waiting\u2026" : L"Allow access",
                                    Btn::Primary, allowFirewall, !elevatedBusy),
@@ -1277,10 +1292,10 @@ void pageNetwork() {
     rows({
         toggleRow(L"n.lanHttps", 0xE72E, L"Require HTTPS on LAN",
             d.lanHttps ? L"Use the HTTPS address on Wi-Fi and Ethernet." : L"Local connections use unencrypted HTTP.",
-            d.lanHttps, [&d] { setFlag("lanHttps", d.lanHttps, !d.lanHttps); }, m.devices.empty()),
+            d.lanHttps, flip("lanHttps", d.lanHttps), m.devices.empty()),
         toggleRow(L"n.meshHttps", 0xE72E, L"Require HTTPS on Mesh",
             d.meshHttps ? L"Use the HTTPS address through Cloudflare One." : L"Mesh connections use HTTP inside the tunnel.",
-            d.meshHttps, [&d] { setFlag("meshHttps", d.meshHttps, !d.meshHttps); }, m.devices.empty())
+            d.meshHttps, flip("meshHttps", d.meshHttps), m.devices.empty())
     });
     if (d.lanHttps || d.meshHttps) {
         rows({
@@ -1290,7 +1305,7 @@ void pageNetwork() {
                     ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
                 }, !d.fingerprint.empty()),
             buttonRow(L"n.fingerprint", 0xE8C8, L"SHA-256 fingerprint", d.fingerprint.substr(0, 16) + L" ...",
-                L"Copy full", Btn::Normal, [hash=d.fingerprint] { copyText(hash, L"Fingerprint copied"); }, !d.fingerprint.empty()),
+                L"Copy full", Btn::Normal, copier(d.fingerprint, L"Fingerprint copied"), !d.fingerprint.empty()),
             buttonRow(L"n.renew", 0xE72C, L"Replace certificate", L"Renew after 180 days or when a PC address changes.",
                 L"Replace", Btn::Normal, [] {
                     confirm(L"Replace certificate?", L"Remove the previous CA from viewers and install the new one to reconnect.",
@@ -1307,7 +1322,7 @@ void pageNetwork() {
     std::vector<Row> list;
     for (size_t i = 0; i < d.addresses.size(); ++i) {
         auto& a = d.addresses[i];
-        auto r = buttonRow(L"n.a" + std::to_wstring(i), 0, a.url, a.label, L"Copy", Btn::Normal, [url = a.url] { copyText(url); });
+        auto r = buttonRow(L"n.a" + std::to_wstring(i), 0, a.url, a.label, L"Copy", Btn::Normal, copier(a.url));
         r.mono = true;
         list.push_back(r);
     }
@@ -1452,7 +1467,7 @@ void pageAbout() {
     Row p; p.icon = 0xEA18; p.title = L"Connections";
     p.sub = L"Local access works without a VPN. Mesh uses Cloudflare One. Enable HTTPS in Network to encrypt sign-in.";
     rows({buttonRow(L"a.version", 0xE946, L"LanRemote", details, L"Copy details", Btn::Normal,
-                    [details] { copyText(L"LanRemote  " + details, L"App details copied"); }),
+                    copier(L"LanRemote  " + details, L"App details copied")),
           buttonRow(L"a.update", 0xE72C, L"Software updates", L"Checks GitHub daily. Manual checks include ignored versions.",
                     updating ? L"Checking…" : L"Check for updates", Btn::Primary, [] { checkUpdate(true); }, !updating),
           buttonRow(L"a.repo", 0xE774, L"Project repository", L"github.com/rupom365/LanRemote", L"Open GitHub", Btn::Normal,
@@ -1499,7 +1514,7 @@ void drawSidebar() {
         hit(r, key, [p = n.p] { page = p; scrollY = 0; watchDevices(true); redraw(); });
         y += 46;
     }
-    const bool on = m.reachable && m.direct.enabled && !m.direct.addresses.empty() && m.direct.error.empty() && !(m.direct.requirePassword && !m.direct.passwordSet);
+    const bool on = m.reachable && m.direct.enabled && (m.direct.lanEnabled || m.direct.meshEnabled) && !m.direct.addresses.empty() && m.direct.error.empty() && !(m.direct.requirePassword && !m.direct.passwordSet);
     const float by = viewH - 60;
     if (by > y) {
         rt->FillRectangle(box(18, by - 6, kSidebarW - 36, 1), ink(th.line));

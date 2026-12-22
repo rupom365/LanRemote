@@ -79,6 +79,9 @@ public:
     using StreamHandler = std::function<void(const Request&, Response&, const ContentReader&)>;
     using PreRoute = std::function<HandlerResponse(const Request&, Response&)>;
     std::function<std::shared_ptr<lr_identity>(std::string_view)> tls;
+    // Optional: refuses connections to a local address before the TCP handshake completes,
+    // so the port looks closed there. Runs on the accept thread; set before binding.
+    std::function<bool(std::string_view)> admit;
     Server();
     ~Server();
     bool wsaOk() const { return wsaOk_; }
@@ -92,6 +95,8 @@ public:
     bool bind_to_port(const char* address, int port) { return bind(address, port) > 0; }
     void listen_after_bind();
     void stop();
+    // Ends open connections whose local address is no longer admitted.
+    void dropRefused();
 private:
     struct Route { std::string method, path; Handler handler; StreamHandler stream; };
     int bind(const char*, int);

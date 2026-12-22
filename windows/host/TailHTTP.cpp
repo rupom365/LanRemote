@@ -19,6 +19,29 @@ View trim(View s) {
     auto first = s.find_first_not_of(" \t");
     return first == s.npos ? View{} : s.substr(first, s.find_last_not_of(" \t") - first + 1);
 }
+// Numeric form of a socket address, or empty.
+std::string numeric(const sockaddr* address, int length) {
+    char text[NI_MAXHOST]{};
+    if (!address || getnameinfo(address, length, text, sizeof(text), nullptr, 0, NI_NUMERICHOST)) return {};
+    return text;
+}
+std::string localAddress(SOCKET s) {
+    sockaddr_storage local{};
+    int length = sizeof(local);
+    if (getsockname(s, reinterpret_cast<sockaddr*>(&local), &length)) return {};
+    return numeric(reinterpret_cast<sockaddr*>(&local), length);
+}
+// With SO_CONDITIONAL_ACCEPT the handshake waits for this answer, so a refused address sees a reset.
+int CALLBACK admitCondition(LPWSABUF, LPWSABUF, LPQOS, LPQOS, LPWSABUF callee, LPWSABUF, GROUP*, DWORD_PTR server) {
+    auto address = callee ? numeric(reinterpret_cast<const sockaddr*>(callee->buf), int(callee->len)) : std::string{};
+    return !address.empty() && reinterpret_cast<Server*>(server)->admit(address) ? CF_ACCEPT : CF_REJECT;
+}
+// Wakes a worker blocked in recv or send so it ends its connection.
+void cut(SOCKET s) {
+    shutdown(s, SD_BOTH);
+    // Winsock can leave a synchronous recv pending after SD_RECEIVE.
+    CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);
+}
 View take(View& s, char delim) {
     auto i = s.find(delim);
     auto part = s.substr(0, i);
@@ -461,11 +484,9 @@ bool Server::staticFile(const std::string& path, Response& res) const {
 }
 
 void Server::serve(SOCKET s, std::string peer, int port) {
-    sockaddr_storage local{};
-    int length = sizeof(local);
-    char address[NI_MAXHOST]{};
-    if (getsockname(s, reinterpret_cast<sockaddr*>(&local), &length) ||
-        getnameinfo(reinterpret_cast<sockaddr*>(&local), length, address, sizeof(address), nullptr, 0, NI_NUMERICHOST)) return;
+    const std::string address = localAddress(s);
+    // Second check: the route may have closed between accept and here.
+    if (address.empty() || (admit && !admit(address))) return;
     auto identity = tls ? tls(address) : nullptr;
     if (identity && !lr_tls_begin(s, identity.get())) return;
     struct Cleanup { ~Cleanup() { lr_tls_end(); } } cleanup;
@@ -515,6 +536,7 @@ void Server::serve(SOCKET s, std::string peer, int port) {
                 else res.status = 400;
             }
         }
+        if (!res.status) break; // the handler asked to close without answering
         close |= !consumed;
         if (!respond(s, res, req.method == "HEAD", close)) break;
         if (close) { lingerClose(s); break; }
@@ -540,6 +562,7 @@ int Server::bind(const char* address, int port) {
     int result = -1;
     if (s != INVALID_SOCKET && listener == INVALID_SOCKET &&
         !setsockopt(s, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, reinterpret_cast<char*>(&exclusive), sizeof(exclusive)) &&
+        (!admit || !setsockopt(s, SOL_SOCKET, SO_CONDITIONAL_ACCEPT, reinterpret_cast<char*>(&exclusive), sizeof(exclusive))) &&
         !::bind(s, ai->ai_addr, int(ai->ai_addrlen)) && !listen(s, SOMAXCONN) &&
         !getsockname(s, reinterpret_cast<sockaddr*>(&bound), &len)) {
         listener = s;
@@ -557,12 +580,12 @@ void Server::listen_after_bind() {
         lock.unlock();
         sockaddr_storage addr{};
         int len = sizeof(addr);
-        SOCKET s = accept(listening, reinterpret_cast<sockaddr*>(&addr), &len);
+        SOCKET s = WSAAccept(listening, reinterpret_cast<sockaddr*>(&addr), &len, admit ? admitCondition : nullptr, DWORD_PTR(this));
         int acceptErr = (s == INVALID_SOCKET) ? WSAGetLastError() : 0;
         lock.lock();
         if (s == INVALID_SOCKET) {
             if (listener == INVALID_SOCKET) break;
-            if (acceptErr == WSAECONNRESET || acceptErr == WSAEINTR ||
+            if (acceptErr == WSAECONNRESET || acceptErr == WSAECONNREFUSED || acceptErr == WSAEINTR ||
                 acceptErr == WSAEWOULDBLOCK || acceptErr == WSAEMFILE || acceptErr == WSAENOBUFS) {
                 if (acceptErr == WSAEMFILE || acceptErr == WSAENOBUFS) Sleep(10);
                 continue;
@@ -594,10 +617,12 @@ void Server::stop() {
     std::lock_guard lock(mutex);
     stopping_.store(true, std::memory_order_release);
     if (listener != INVALID_SOCKET) { closesocket(listener); listener = INVALID_SOCKET; }
-    for (auto s : workers) {
-        shutdown(s, SD_BOTH);
-        // Winsock can leave a synchronous recv pending after SD_RECEIVE.
-        CancelIoEx(reinterpret_cast<HANDLE>(s), nullptr);
-    }
+    for (auto s : workers) cut(s);
+}
+void Server::dropRefused() {
+    std::lock_guard lock(mutex);
+    if (admit)
+        for (auto s : workers)
+            if (!admit(localAddress(s))) cut(s);
 }
 } // namespace tv::http

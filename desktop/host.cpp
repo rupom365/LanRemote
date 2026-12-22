@@ -57,35 +57,45 @@ const char *lr_addresses(){
 }
 
 namespace {
+enum {LAN=1,MESH=2};
 struct Record {
     Time until;
     string ip,key,purpose;
-    int attempts=0;
+    int route=0,attempts=0;
 };
-struct Host {
-    string ip,adapter,passwordHash,web,store,sessionID,owner,pending,pendingIP;
+// One listener per route. Its own address, certificate and handler keep the routes apart.
+struct Route {
+    string ip,adapter;
     lr_identity identity{};
     bool https=false;
-    bool meshPassword=false,mesh=false,input=false,sound=false,running=false;
-    int width=0,height=0;
+    tailhttp_server_t *server=nullptr;
+    string authority()const{return ip+":7575";}
+    string origin()const{return (https?"https://":"http://")+authority();}
+};
+struct Host {
+    string passwordHash,web,store,sessionID,owner,pending,pendingIP;
+    Route lan,mesh;
+    bool hasPassword=false,strongPassword=false,input=false,sound=false,running=false;
+    int width=0,height=0,rtcRoute=0,pendingRoute=0;
     Time deadline{},firstFrameBy{};
     std::map<string,Record> cookies,nonces,rates;
-    tailhttp_server_t *server=nullptr;
     tailrtc_t *rtc=nullptr;
     TailOpusEncoder *opus=nullptr;
     float pcm[1920];
     size_t count=0;
     uint32_t ts=0;
     std::atomic<bool> disconnected{false},connected{false};
-    std::mutex mutex,queueMutex;
+    // control serialises start, stop and route changes, which close listeners without holding mutex.
+    std::mutex mutex,queueMutex,control;
     std::deque<string> events;
 
-    void clearPair(){deadline={};pending.clear();pendingIP.clear();nonces.clear();}
+    Route &at(int route){return route==MESH?mesh:lan;}
+    void clearPair(){deadline={};pending.clear();pendingIP.clear();pendingRoute=0;nonces.clear();}
     void drop(){
         if(!rtc)return;
         tailrtc_destroy(rtc);rtc=nullptr;
         if(opus)tailopus_destroy(opus);
-        opus=nullptr;count=0;ts=0;
+        opus=nullptr;count=0;ts=0;rtcRoute=0;
         sessionID.clear();owner.clear();connected=false;disconnected=false;
         std::lock_guard lock(queueMutex);
         events.clear();events.push_back("{\"reset\":true}");
@@ -98,8 +108,10 @@ struct Host {
         if(deadline!=Time{} && deadline<=now)clearPair();
         if(rtc && (disconnected || (!connected && now>firstFrameBy) || !cookies.count(owner)))drop();
     }
-    string grant(const string &key)const{return (mesh?"Mesh ":"LAN ")+key;}
 } h;
+
+// A device paired on one route cannot sign in on the other.
+string grant(int route,const string &key){return (route==MESH?"Mesh ":"LAN ")+key;}
 
 std::set<string> grants(const string &file){
     std::ifstream in(file);
@@ -150,17 +162,19 @@ void message(void*,const uint8_t *b,size_t n){
     if(h.events.size()>=256){h.events.clear();h.events.push_back("{\"reset\":true}");}
     h.events.push_back(doc.dump());
 }
-void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
+// The route comes from the listener the request arrived on, never from the request itself.
+void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,int route){
     string path=req->path,peer=req->peer_ip,method=req->method;
-    bool get=method=="GET",post=method=="POST";
+    bool get=method=="GET",post=method=="POST",mesh=route==MESH;
     auto header=[&](const char *k){auto v=tailhttp_header(req,k);return string(v?v:"");};
     std::unique_lock lock(h.mutex);
+    auto &r=h.at(route);
     auto error=[&](int code=403,const char *msg="Access denied"){
         lock.unlock();tailhttp_send_error(conn,code,msg,nullptr,code==401);
     };
-    auto origin=header("Origin"),authority=h.ip+":7575";
-    if(!h.running || lr_network(peer.c_str())!=(h.mesh?2:1) || header("Host")!=authority ||
-        ((!get||!origin.empty()) && origin!=(h.https?"https://":"http://")+authority))return error();
+    auto origin=header("Origin");
+    if(!h.running || !r.server || lr_network(peer.c_str())!=route || header("Host")!=r.authority() ||
+        ((!get||!origin.empty()) && origin!=r.origin()))return error();
     if(get && path.rfind("/api/",0)!=0){
         string root=h.web;
         lock.unlock();
@@ -180,7 +194,8 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
     char raw[64]={};
     bool found=tailhttp_cookie(req,"tr_direct",raw,sizeof raw);
     string cookie=raw;
-    bool authorized=found && h.cookies.count(cookie) && h.cookies.at(cookie).ip==peer;
+    bool authorized=found && h.cookies.count(cookie) && h.cookies.at(cookie).ip==peer &&
+        h.cookies.at(cookie).route==route;
     if(get && (path=="/api/hello"||path=="/api/status")){
         if(path=="/api/status"&&!authorized)return error(401,"Sign in to connect");
         char name[256]={};gethostname(name,sizeof(name)-1);
@@ -190,7 +205,7 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
         out.set("platform","linux");
 #endif
         out.set("service","lanremote").set("version",LR_VERSION).set("name",name).set("deviceType","desktop")
-            .set("https",h.https).set("meshPassword",h.meshPassword).set("passwordRequired",true).set("passwordSet",true).set("authenticated",authorized).set("deviceTrust",true);
+            .set("https",r.https).set("meshPassword",mesh && h.hasPassword).set("passwordRequired",true).set("passwordSet",true).set("authenticated",authorized).set("deviceTrust",true);
         out.addArr("lan");
         if(path=="/api/status"){
             out.set("screenRecording",true).set("virtualDisplays",false).set("meshAudio",h.sound);
@@ -209,33 +224,33 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
         if(!rate.attempts)rate.until=now+60s;
         if(++rate.attempts>20)return error(429);
         if(path=="/api/auth"){
-            if((h.mesh && !h.meshPassword) || !tailhttp_const_time_eq(auth::digest(body["password"].str()).c_str(),h.passwordHash.c_str()))
+            if((mesh && !h.hasPassword) || !tailhttp_const_time_eq(auth::digest(body["password"].str()).c_str(),h.passwordHash.c_str()))
                 return error(401,"Incorrect password");
         }else{
             auto key=body["key"].str();
             bool pair=body["pair"].boolean();
             if(!auth::valid(key)||!body["pair"].isBool())return error();
-            if(pair ? h.deadline<=now||!h.pending.empty()||h.rtc : !grants(h.store).count(h.grant(key)))return error();
-            string purpose=pair?(h.mesh?"mesh-pair":"pair"):(h.mesh?"mesh":"login");
+            if(pair ? h.deadline<=now||!h.pending.empty()||h.rtc : !grants(h.store).count(grant(route,key)))return error();
+            string purpose=pair?(mesh?"mesh-pair":"pair"):(mesh?"mesh":"login");
             if(body["action"].str()=="challenge"&&h.nonces.size()<256){
                 string nonce=auth::randomID();
-                h.nonces[nonce]={now+30s,peer,key,purpose};
+                h.nonces[nonce]={now+30s,peer,key,purpose,route};
                 out.set("nonce",nonce);return send();
             }
             auto nonce=body["nonce"].str();
             auto saved=h.nonces.extract(nonce);
             if(body["action"].str()!="prove" || !saved || saved.mapped().ip!=peer ||
-                saved.mapped().key!=key || saved.mapped().purpose!=purpose ||
+                saved.mapped().key!=key || saved.mapped().purpose!=purpose || saved.mapped().route!=route ||
                 !auth::verify(key,body["signature"].str(),"LanRemote-v1|"+purpose+"|"+nonce+"|"+key))return error();
             if(pair){
-                h.pending=key;h.pendingIP=peer;
+                h.pending=key;h.pendingIP=peer;h.pendingRoute=route;
                 out.set("pending",true);return send();
             }
         }
         if(h.cookies.size()>=128)return error(429);
         string id=auth::randomID();
-        h.cookies[id]={now+12h,peer};
-        return send("Set-Cookie: tr_direct="+id+(h.https?"; Secure":"")+"; Path=/; HttpOnly; SameSite=Strict\r\n");
+        h.cookies[id]={now+12h,peer,"","",route};
+        return send("Set-Cookie: tr_direct="+id+(r.https?"; Secure":"")+"; Path=/; HttpOnly; SameSite=Strict\r\n");
     }
     if(!authorized)return error(401);
     bool own=h.rtc && h.owner==cookie;
@@ -257,13 +272,13 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
             config.on_disconnected=[](void*){h.disconnected=true;};
             if(h.input)config.on_datachannel_message=message;
             config.max_bitrate_bps=12000000;
-            config.tailscale_only=h.mesh;
+            config.tailscale_only=mesh;
             h.rtc=tailrtc_create(&config);
             if(!h.rtc)return error(503);
-            h.owner=cookie;h.sessionID=auth::randomID();h.firstFrameBy=now+30s;
+            h.owner=cookie;h.rtcRoute=route;h.sessionID=auth::randomID();h.firstFrameBy=now+30s;
             if(h.sound)h.opus=tailopus_create(48000,2,96000);
         }
-        const char *ip=h.ip.c_str();
+        const char *ip=r.ip.c_str();
         char answer[32768]={};
         auto negotiate=renegotiate?tailrtc_renegotiate_offer:tailrtc_handle_offer;
         if(negotiate(h.rtc,sdp.c_str(),&ip,1,answer,sizeof answer)!=0){
@@ -274,6 +289,8 @@ void handle(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){
     }
     error(404,"Unsupported on this host");
 }
+void lanRequest(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){handle(conn,req,LAN);}
+void meshRequest(tailhttp_conn_t *conn,const tailhttp_req_t *req,void*){handle(conn,req,MESH);}
 }
 
 // Write once via a private temporary file. Never put a private key in the export directory.
@@ -303,34 +320,77 @@ static bool certificate(const string &ip, const string &store,bool renew,lr_iden
     if(mkdir(folder.c_str(),0700)!=0 && errno!=EEXIST)return false;
     return saveFile(folder+"/LanRemote-"+ip+".crt",id.ca,id.ca_len);
 }
-int lr_start(const char *web,const char *ip,const char *password,const char *keys,
-             int width,int height,int input,int audio,int tls){
-    std::lock_guard lock(h.mutex);
+static string text(const char *s){return s?s:"";}
+// Caller holds h.mutex and the route is closed. Each listener binds only its own address.
+static bool openRoute(int route,const string &ip,int tls){
     auto local=adapters();
-    if(h.server || !local.count(ip) || ((lr_network(ip)==1 || *password) && strlen(password)<12))return 0;
-    h.web=web;h.ip=ip;h.adapter=local[ip];h.store=keys;h.mesh=lr_network(ip)==2;
-    h.https=tls!=0;
-    if(h.https && !certificate(ip,keys,tls==2,h.identity))return 0;
-    h.meshPassword=h.mesh && *password;
-    h.passwordHash=auth::digest(password);h.width=width;h.height=height;h.input=input;h.sound=audio;
+    auto &r=h.at(route);
+    // The local network always needs the long password. Mesh may rely on paired devices only.
+    if(!local.count(ip) || lr_network(ip.c_str())!=route || (route==LAN && !h.strongPassword))return false;
+    r.ip=ip;r.adapter=local[ip];r.https=tls!=0;
+    if(r.https && !certificate(ip,h.store,tls==2,r.identity))return false;
     tailhttp_config_t config{};
-    if(h.https)config.userdata=&h.identity;
-    config.bind_addr=ip;config.port=7575;config.on_request=handle;
-    h.server=tailhttp_create(&config);
-    if(!h.server||tailhttp_start(h.server)!=0){
-        if(h.server)tailhttp_destroy(h.server);
-        h.server=nullptr;return 0;
-    }
-    h.running=true;return 1;
+    if(r.https)config.userdata=&r.identity;
+    config.bind_addr=r.ip.c_str();config.port=7575;
+    config.on_request=route==MESH?meshRequest:lanRequest;
+    r.server=tailhttp_create(&config);
+    if(r.server && tailhttp_start(r.server)==0)return true;
+    if(r.server)tailhttp_destroy(r.server);
+    r.server=nullptr;return false;
 }
-void lr_stop(){
+// Caller holds h.mutex. Ends everything that arrived on the route and returns its listener,
+// which the caller destroys without h.mutex because the listener's workers wait for it.
+static tailhttp_server_t *closeRoute(int route){
+    auto &r=h.at(route);
+    auto old=r.server;
+    r.server=nullptr;
+    if(h.rtc && h.rtcRoute==route)h.drop();
+    if(h.pendingRoute==route)h.clearPair();
+    for(auto map:{&h.cookies,&h.nonces})
+        for(auto it=map->begin();it!=map->end();)
+            if(it->second.route==route)it=map->erase(it);else ++it;
+    return old;
+}
+// Caller holds h.control.
+static void closeAll(){
     std::unique_lock lock(h.mutex);
     if(!h.running)return;
     h.running=false;h.drop();h.clearPair();h.cookies.clear();h.rates.clear();h.passwordHash.clear();
-    auto old=h.server;
+    tailhttp_server_t *old[]={closeRoute(LAN),closeRoute(MESH)};
     lock.unlock();
-    tailhttp_destroy(old);
-    lock.lock();h.server=nullptr;
+    for(auto server:old)if(server)tailhttp_destroy(server);
+}
+int lr_start(const char *web,const char *lan,const char *mesh,const char *password,const char *keys,
+             int width,int height,int input,int audio,int lanTls,int meshTls){
+    std::lock_guard control(h.control);
+    std::unique_lock lock(h.mutex);
+    string lanIP=text(lan),meshIP=text(mesh),secret=text(password);
+    if(h.running || (lanIP.empty() && meshIP.empty()) || ((!lanIP.empty() || !secret.empty()) && secret.size()<12))return 0;
+    h.web=text(web);h.store=text(keys);
+    h.hasPassword=!secret.empty();h.strongPassword=secret.size()>=12;
+    h.passwordHash=auth::digest(secret);h.width=width;h.height=height;h.input=input;h.sound=audio;
+    h.running=true;
+    bool ok=(lanIP.empty() || openRoute(LAN,lanIP,lanTls)) && (meshIP.empty() || openRoute(MESH,meshIP,meshTls));
+    lock.unlock();
+    if(!ok)closeAll();
+    return ok;
+}
+int lr_route(int route,const char *ip,int tls){
+    if(route!=LAN && route!=MESH)return 0;
+    std::lock_guard control(h.control);
+    std::unique_lock lock(h.mutex);
+    if(!h.running)return 0;
+    auto old=closeRoute(route);
+    lock.unlock();
+    if(old)tailhttp_destroy(old);
+    string address=text(ip);
+    if(address.empty())return 1;
+    lock.lock();
+    return openRoute(route,address,tls);
+}
+void lr_stop(){
+    std::lock_guard control(h.control);
+    closeAll();
 }
 static string label(const string &line){
     auto pos=line.find(' ')+1;
@@ -342,10 +402,22 @@ const char *lr_state(const char *keys){
     h.clean();
     auto d=MutJsonDoc::object();
     auto o=d.root();
-    o.set("running",h.running).set("pairing",h.deadline!=Time{})
-        .set("lost",h.running && adapters()[h.ip]!=h.adapter);
-    if(h.running)o.set("url",(h.https?"https://":"http://")+h.ip+":7575");
-    if(h.running && h.https)o.set("fingerprint",auth::hex(h.identity.fingerprint,32));
+    auto local=h.running?adapters():std::map<string,string>{};
+    bool lost=false,first=true;
+    auto routes=o.addArr("routes");
+    for(int route:{LAN,MESH}){
+        auto &r=h.at(route);
+        if(!h.running || !r.server)continue;
+        lost=lost || local[r.ip]!=r.adapter;
+        string url=r.origin(),hash=r.https?auth::hex(r.identity.fingerprint,32):"";
+        auto item=routes.pushObj().set("route",route==MESH?"mesh":"lan").set("url",url);
+        if(r.https)item.set("fingerprint",hash);
+        // Callers that read one address get the local network when it is on.
+        if(first && r.https)o.set("fingerprint",hash);
+        if(first)o.set("url",url);
+        first=false;
+    }
+    o.set("running",h.running).set("pairing",h.deadline!=Time{}).set("lost",lost);
     if(h.rtc)o.set("viewer",h.cookies.at(h.owner).ip);
     if(!h.pending.empty())o.set("code",auth::fingerprint(h.pending)).set("peer",h.pendingIP);
     auto list=o.addArr("devices");
@@ -367,7 +439,7 @@ int lr_command(const char *keys,const char *action,const char *code){
     if(op=="pair"){h.clearPair();h.deadline=Clock::now()+120s;return 1;}
     if(op=="approve"&&!h.pending.empty()&&auth::fingerprint(h.pending)==code){
         auto trusted=grants(keys);
-        trusted.insert(h.grant(h.pending));
+        trusted.insert(grant(h.pendingRoute,h.pending));
         if(!save(keys,trusted))return 0;
         h.clearPair();return 1;
     }

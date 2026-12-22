@@ -447,6 +447,13 @@ function seen(text) {
   const [, kind, ...edges] = text.split(' ')
   box = kind && [kind, ...edges.map(Number)]
   shape()
+  // A tap on a text field brings up this device's keyboard, as with a computer.
+  if (tapped && performance.now() - tapped < 1500) { tapped = 0; if (kind === 'text') typeHere() }
+}
+let tapped = 0, touched
+function typeHere() {
+  if (!usable() || state.typing !== true || $('type').getAttribute('aria-pressed') === 'true') return
+  keys.focus({ preventScroll: true }); mobile?.postMessage('show-ime')
 }
 // The phone sends a picture only when something moved, so every picture is a reason to look again: now and
 // then during a movement, and once it has come to rest.
@@ -483,6 +490,7 @@ video.onpointerdown = e => {
   if (e.pointerType === 'mouse' && (e.button === 2 || e.ctrlKey && /Mac/.test(navigator.platform))) return send('back')
   if (e.pointerType === 'mouse' && e.button !== 0) return
   if (state.typing && e.pointerType === 'mouse') keys.focus({ preventScroll: true })
+  touched = e.pointerType !== 'mouse' && !pointers.size ? { x: e.clientX, y: e.clientY, t: performance.now() } : undefined
   const id = free()
   if (id === undefined) return
   scrollEnd()
@@ -500,6 +508,7 @@ video.onpointermove = e => {
     else if (!pressed) { look(); clearTimeout(calm); calm = setTimeout(() => look(true), 180) }
   }
   if (id !== undefined) touch('m', id, ...point(e))
+  if (touched && Math.hypot(e.clientX - touched.x, e.clientY - touched.y) > 12) touched = undefined
 }
 video.onpointerup = video.onpointercancel = video.onlostpointercapture = e => {
   const id = pointers.get(e.pointerId)
@@ -507,6 +516,13 @@ video.onpointerup = video.onpointercancel = video.onlostpointercapture = e => {
   pointers.delete(e.pointerId)
   touch('u', id, ...point(e))
   if (e.pointerType === 'mouse') { pressed = undefined; shape(); look(true) }
+  // After a short tap with a finger, ask the phone whether it landed on a text field. Right away: a moment later
+  // the phone's own keyboard may be sliding in and the screen changing.
+  if (touched && e.type === 'pointerup' && !pointers.size && performance.now() - touched.t < 600 && state.direct) {
+    const at = point(e)
+    tapped = performance.now(); send('o ' + clamp(at[0]).toFixed(5) + ' ' + clamp(at[1]).toFixed(5))
+  }
+  touched = undefined
 }
 video.oncontextmenu = e => e.preventDefault()
 window.onblur = () => { pressed = undefined; if (pointers.size) { pointers.clear(); send('c') } }

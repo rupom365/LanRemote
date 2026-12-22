@@ -62,8 +62,10 @@ class HostTest {
     private fun <T> serving(host: FakeHost = FakeHost(), patience: Int = 5000, tls: Boolean = false, block: (Int, FakeHost) -> T): T {
         val port = java.net.ServerSocket(0).use { it.localPort }
         val files = listOf("/", "/app.js", "/setup.html", "/setup.js", "/app.css", "/icon.svg").associateWith { PageFile("text/html", (if (it == "/") "page" else it).toByteArray()) }
-        return HostServer(port, files, host, patience, { _, _ -> tls }).use { it.start(); block(port, host) }
+        return HostServer(port, files, host, patience, { _, _ -> tls }).use { assertTrue(it.listen(listOf(ip("127.0.0.1"))).isEmpty()); block(port, host) }
     }
+    private fun ip(s: String) = java.net.InetAddress.getByName(s) as Inet4Address
+    private fun page(address: String, port: Int) = URL("http://$address:$port/").readText()
     /** One request as a browser that trusts exactly this phone would send it. */
     private fun secureGet(port: Int, path: String, host: FakeHost): String {
         val store = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()).apply { load(null); setCertificateEntry("phone", host.authority) }
@@ -207,13 +209,75 @@ class HostTest {
         assertEquals(95, Certificates.fingerprint(leaf).length)
     }
     @Test fun meshAddressesAnswerOnlyMesh() {
-        fun ip(s: String) = java.net.InetAddress.getByName(s) as Inet4Address
         val mesh = Route(1, 32, mesh = true)
         val lan = Route(1, 24)
         assertTrue(mesh.admits(ip("100.96.0.2"), ip("100.111.255.1")))
         for (other in listOf("100.112.0.1", "100.95.0.1", "192.168.1.9", "8.8.8.8")) assertFalse(other, mesh.admits(ip("100.96.0.2"), ip(other)))
         assertTrue(lan.admits(ip("192.168.1.2"), ip("192.168.1.9")))
         assertFalse(lan.admits(ip("192.168.1.2"), ip("100.96.0.9")))
+    }
+    @Test fun switchesDecideWhichAddressesAreServed() {
+        for (lan in listOf("192.168.1.2", "10.0.0.5", "172.20.1.1", "169.254.3.4")) {
+            assertTrue(lan, Route.allowed(ip(lan), lan = true, mesh = false))
+            assertFalse("Network access off closes $lan, also for the hotspot and tethering", Route.allowed(ip(lan), lan = false, mesh = true))
+        }
+        assertTrue(Route.allowed(ip("100.96.0.2"), lan = false, mesh = true))
+        assertFalse("Mesh stays off unless it is on", Route.allowed(ip("100.96.0.2"), lan = true, mesh = false))
+        for (never in listOf("100.64.0.1", "8.8.8.8", "127.0.0.1", "100.112.0.1")) assertFalse(never, Route.allowed(ip(never), lan = true, mesh = true))
+    }
+    @Test fun statusSaysWhoCanConnect() {
+        assertEquals(HostConfig.Reach.NOBODY, HostConfig.Reach.of(lan = false, mesh = false, onNetwork = true, onMesh = true))
+        assertEquals(HostConfig.Reach.NETWORK, HostConfig.Reach.of(lan = true, mesh = true, onNetwork = true, onMesh = true))
+        assertEquals(HostConfig.Reach.MESH, HostConfig.Reach.of(lan = true, mesh = true, onNetwork = false, onMesh = true))
+        assertEquals(HostConfig.Reach.MESH, HostConfig.Reach.of(lan = false, mesh = true, onNetwork = true, onMesh = true))
+        assertEquals(HostConfig.Reach.WAITING_FOR_NETWORK, HostConfig.Reach.of(lan = true, mesh = true, onNetwork = false, onMesh = false))
+        assertEquals(HostConfig.Reach.WAITING_FOR_MESH, HostConfig.Reach.of(lan = false, mesh = true, onNetwork = false, onMesh = false))
+    }
+    @Test fun aClosedServerOpensNothing() {
+        val server = HostServer(java.net.ServerSocket(0).use { it.localPort }, emptyMap(), FakeHost())
+        server.close()
+        assertTrue(server.listen(listOf(ip("127.0.0.2"))).isEmpty())
+        assertTrue(server.addresses.isEmpty())
+    }
+    @Test fun listenersFollowTheAddresses() {
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        val files = mapOf("/" to PageFile("text/html", "page".toByteArray()))
+        HostServer(port, files, FakeHost()).use { server ->
+            assertTrue(server.listen(listOf(ip("127.0.0.1"), ip("127.0.0.2"))).isEmpty())
+            assertEquals("page", page("127.0.0.1", port))
+            assertEquals("Either listener answers", "page", page("127.0.0.2", port))
+            // A request that is already under way when its address is switched off still gets its answer.
+            Socket("127.0.0.1", port).use { open ->
+                Thread.sleep(200)
+                assertTrue(server.listen(listOf(ip("127.0.0.2"))).isEmpty())
+                assertEquals(setOf(ip("127.0.0.2")), server.addresses)
+                assertThrows("The port is closed, not refusing", java.net.ConnectException::class.java) { Socket("127.0.0.1", port).close() }
+                open.getOutputStream().write("GET / HTTP/1.1\r\nHost: 127.0.0.1:$port\r\n\r\n".toByteArray())
+                assertTrue(String(open.getInputStream().readBytes()).endsWith("page"))
+            }
+            assertEquals("page", page("127.0.0.2", port))
+            assertTrue(server.listen(listOf(ip("127.0.0.1"), ip("127.0.0.2"))).isEmpty())
+            assertEquals("Back when the switch comes back", "page", page("127.0.0.1", port))
+            server.listen(emptyList())
+            for (address in listOf("127.0.0.1", "127.0.0.2"))
+                assertThrows(java.net.ConnectException::class.java) { Socket(address, port).close() }
+        }
+    }
+    @Test fun slotsAreSharedByEveryListener() {
+        val port = java.net.ServerSocket(0).use { it.localPort }
+        HostServer(port, emptyMap(), FakeHost(), patience = 4000).use { server ->
+            server.listen(listOf(ip("127.0.0.1"), ip("127.0.0.2")))
+            fun stall(from: String, to: String) = Socket().apply { bind(InetSocketAddress(from, 0)); connect(InetSocketAddress(to, port), 2000) }
+            val stalled = List(6) { stall("127.0.0.3", "127.0.0.1") } + List(6) { stall("127.0.0.4", "127.0.0.2") } + List(4) { stall("127.0.0.5", "127.0.0.1") }
+            Thread.sleep(500)
+            val start = System.nanoTime()
+            stall("127.0.0.6", "127.0.0.2").use { extra ->
+                extra.soTimeout = 4000
+                assertEquals("Sixteen in all, not sixteen per address", -1, extra.getInputStream().read())
+            }
+            assertTrue(System.nanoTime() - start < 2_000_000_000)
+            stalled.forEach { it.close() }
+        }
     }
     @Test fun offersWithTwoIdentitiesAreRefused() {
         assertTrue(Signal.clean(sdp).contains("m=video"))

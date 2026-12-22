@@ -49,6 +49,24 @@ int main() {
     cfg.meshPassword=true;
     CHECK(host_detail::isDirectAuthorized(req,cfg));
     CHECK(trust.devices.empty());
+    // Local network access is its own route: off refuses LAN requests and keeps Mesh.
+    http::Request lan;
+    lan.remote_addr="192.168.1.3";
+    lan.local_addr="192.168.1.2";
+    lan.headers["cookie"]="tr_direct="+trust.issue({});
+    CHECK(cfg.lanEnabled && host_detail::isDirectAuthorized(lan,cfg));
+    cfg.lanEnabled=false;
+    CHECK(!host_detail::isDirectAuthorized(lan,cfg) && host_detail::isDirectAuthorized(req,cfg));
+    CHECK(!cfg.routeOpen("192.168.1.2") && !cfg.routeOpen("127.0.0.1") && cfg.routeOpen(peer) && cfg.reachable());
+    cfg.requirePassword=false;
+    CHECK(!host_detail::isDirectAuthorized(lan,cfg));
+    cfg.requirePassword=true;
+    cfg.meshEnabled=false;
+    CHECK(!cfg.reachable() && !host_detail::isDirectAuthorized(req,cfg));
+    cfg.meshEnabled=cfg.lanEnabled=true;
+    cfg.enabled=false;
+    CHECK(!cfg.reachable() && !host_detail::isDirectAuthorized(lan,cfg));
+    cfg.enabled=true;
     req.remote_addr="100.96.1.10";
     CHECK(!host_detail::isDirectAuthorized(req,cfg));
     req.remote_addr=peer;
