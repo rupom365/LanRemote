@@ -72,7 +72,7 @@ jobs:
           cache: gradle
       - name: Install Android SDK components
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
       - name: Compile universal and ABI release APKs
         working-directory: android
         run: ./gradlew --no-daemon testDebugUnitTest assembleRelease -PsplitApks=true lintDebug
@@ -176,9 +176,11 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           repo="repos/$GITHUB_REPOSITORY"
           notes=$(cat <<EOF
-          Android now shows separate LAN and Mesh encryption tags and detects protocol changes automatically. Leave connection ports blank to follow Settings. Save a **Wake IP** to show the power button beside the PC menu. Wake-on-LAN uses UDP port 9 unless you specify another port.
+          **Control your Android phone from a computer.** Set a password once under **Control this phone** and use the phone from a browser, from LanRemote for Windows or from another Android phone. Direct control needs no screen casting and works on the lock screen, the phone's sound can play on the computer, and HTTPS and Cloudflare Mesh are optional.
 
-          Hosts redirect bare browser visits to HTTPS when enabled. Install the verified public CA before connecting. Android can switch to HTTP automatically when TLS is unavailable. Check the encryption tag before entering passwords.
+          **Windows** has a new **Devices** page. Add phones and computers and control them from the app. A phone opens as a phone on the desktop, with its frame, side keys and a pin that keeps it on top. **Android** controls other phones the way it controls PCs.
+
+          Install the new APK on every phone you want to control, and run the setup script once for direct control. See the README for details.
 
           ## Choose your download
 

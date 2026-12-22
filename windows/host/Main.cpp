@@ -15,6 +15,7 @@
 
 namespace tv {
 int runPanel(HINSTANCE instance, std::wstring_view cmdLine, int show);
+int runViewer(HINSTANCE instance, std::wstring_view cmdLine);
 }
 namespace installer {
 int runInstaller(HINSTANCE instance, int show);
@@ -140,6 +141,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR args, int show) {
             if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--panel") {
                 LocalFree(wargv);
                 return tv::runPanel(instance, args ? args : L"", show);
+            }
+            if (wargc >= 2 && std::wstring_view(wargv[1]).starts_with(L"--view=")) {
+                LocalFree(wargv);
+                return tv::runViewer(instance, args ? args : L"");
             }
             if (wargc >= 2 && std::wstring_view(wargv[1]) == L"--firewall") {
                 // Launched elevated from the panel to let other LAN devices reach this PC.

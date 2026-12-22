@@ -1,0 +1,455 @@
+/* The phone lies on an almost empty desk. Every size comes from --h, the height of the picture,
+   worked out from the space the window leaves. The script only sets --ar and the data attributes on body. */
+
+:root {
+  color-scheme: dark light;
+  --desk: #F3F6F6; --desk-far: #E4EBEB;
+  --panel: #FFFFFF; --line: #D3DDDE; --hover: #14292F12;
+  --text: #14292F; --muted: #4B6268;
+  --accent: #007568; --on-accent: #FFFFFF; --danger: #A8201A;
+  --lock-top: #DDE9E8; --lock-low: #CFDFDE; --lock-shape: #FFFFFF38; --field: #FFFFFFB8; --field-line: #5C7478;
+  --rim: #9DADB0; --rim-dark: #5E6F73; --key: linear-gradient(90deg, #6E7F83, #AAB8BA); --key-left: linear-gradient(270deg, #6E7F83, #AAB8BA);
+  --shadow: 0 1px 2px #14292F40, 0 10px 18px -6px #14292F3D, 0 36px 60px -20px #14292F4D;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --desk: #1B292E; --desk-far: #0E1619;
+    --panel: #19262B; --line: #2C3D43; --hover: #E9F3F214;
+    --text: #E9F3F2; --muted: #A4B9BC;
+    --accent: #71DFCA; --on-accent: #06251F; --danger: #FFB4AB;
+    --lock-top: #1D3238; --lock-low: #122227; --lock-shape: #71DFCA0A; --field: #0B141799; --field-line: #6E868A;
+    --rim: #56686D; --rim-dark: #2B383C; --key: linear-gradient(90deg, #3A4B51, #84969B); --key-left: linear-gradient(270deg, #3A4B51, #84969B);
+    --shadow: 0 1px 2px #000A, 0 10px 18px -6px #0009, 0 36px 60px -20px #000C;
+  }
+}
+
+body {
+  --ar: .45;
+  --top: 14px; --bottom: 14px; --left: 56px; --right: 56px;
+  --frame: 9px; --dock: 46px; --gap: 10px;
+  --bar: 60px; --bar-w: min(100vw, 1080px); --panel-w: 288px;
+  --room-w: calc(100vw - var(--left) - var(--right) - 2 * var(--frame));
+  --room-h: calc(100dvh - var(--top) - var(--bottom) - 2 * var(--frame) - var(--dock) - var(--gap));
+  --h: min(var(--room-h), calc(var(--room-w) / var(--ar)));
+  --w: calc(var(--h) * var(--ar));
+  --radius: calc(min(var(--w), var(--h)) * .088);
+  /* Where the corner controls end, so panels open beside their buttons on wide windows. */
+  --edge: max(12px, calc((100vw - var(--bar-w)) / 2 + 12px));
+}
+
+*, ::before, ::after { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  font: 400 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  color: var(--text);
+  background: radial-gradient(120% 100% at 50% 30%, var(--desk), var(--desk-far)) var(--desk-far);
+  -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none;
+}
+h1, h2 { font-size: inherit; font-weight: 600; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; touch-action: manipulation; }
+button:disabled { cursor: default; opacity: .38; }
+svg {
+  width: 22px; height: 22px; flex: none; display: block; fill: none;
+  stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); border: 0; padding: 0; }
+.icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; color: var(--muted); }
+.on, [aria-pressed=true] .off, #full[data-on] .off { display: none; }
+[aria-pressed=true] .on, #full[data-on] .on { display: block; }
+
+/* Window corners: which phone and how well it runs, then the window itself */
+#bar {
+  position: fixed; z-index: 2; top: 0; left: calc((100vw - var(--bar-w)) / 2); width: var(--bar-w); height: var(--bar); padding: 0 12px;
+  display: flex; align-items: center; justify-content: space-between; pointer-events: none;
+}
+#bar > * { pointer-events: auto; }
+#bar img { display: block; }
+#brand, #status { display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; padding: 0 10px 0 6px; border-radius: 12px; text-align: left; }
+#brand { font-weight: 600; }
+.who { display: grid; line-height: 1.3; min-width: 0; }
+#phone-name { max-width: 200px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#quality { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bars { display: flex; align-items: flex-end; gap: 2px; height: 10px; }
+.bars b { width: 3px; height: 4px; border-radius: 1px; background: currentColor; opacity: .35; }
+.bars b:nth-child(2) { height: 7px; }
+.bars b:nth-child(3) { height: 10px; }
+[data-level="3"] b, [data-level="2"] b:nth-child(-n+2) { background: var(--accent); opacity: 1; }
+[data-level="1"] b:first-child { background: var(--danger); opacity: 1; }
+#mode { padding: 0 6px; border-radius: 5px; color: var(--text); box-shadow: inset 0 0 0 1px var(--field-line); font-size: 12px; }
+#actions { display: flex; }
+#actions [aria-expanded=true], #status[aria-expanded=true] { background: var(--hover); color: var(--text); }
+
+/* Before sign-in there is only the phone and the product name. The controls keep their place, so nothing moves on connect. */
+body:is([data-view=signin], [data-view=busy], [data-view=connecting]) :is(#status, #actions),
+body:not([data-view=signin], [data-view=busy], [data-view=connecting]) #brand { display: none; }
+#dock, .flank { transition: opacity .25s; }
+body:is([data-view=signin], [data-view=busy], [data-view=connecting]) :is(#dock, .flank) { opacity: 0; visibility: hidden; }
+
+#desk {
+  height: 100dvh; display: grid;
+  grid-template: minmax(var(--top), 1fr) auto minmax(var(--bottom), 1fr) / minmax(var(--left), 1fr) auto minmax(var(--right), 1fr);
+}
+#rig { grid-area: 2 / 2; position: relative; display: grid; justify-items: center; grid-template-rows: auto var(--dock); row-gap: var(--gap); }
+
+/* The body: metal rim, dark seam, black glass */
+#device {
+  position: relative; padding: var(--frame); border-radius: calc(var(--radius) + var(--frame)); background: #05090A;
+  box-shadow: inset 0 0 0 1px var(--rim-dark), inset 0 0 0 2.5px var(--rim), inset 0 0 0 3.5px #0009, var(--shadow);
+}
+#screen {
+  position: relative; width: var(--w); height: var(--h); border-radius: var(--radius);
+  overflow: hidden; background: #000; isolation: isolate; container-type: size;
+}
+.moving #screen { transition: width .26s ease, height .26s ease; }
+#picture { width: 100%; height: 100%; display: block; object-fit: contain; touch-action: none; transition: opacity .25s; }
+#keys-in { position: absolute; z-index: -1; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; font-size: 16px; pointer-events: none; }
+
+/* The metal keys belong to the body. Volume and Power press them in. */
+.flank { --at: calc(var(--frame) + var(--radius) + var(--h) * .13); position: absolute; top: var(--at); width: max-content; display: grid; }
+#keys { left: 100%; }
+#tools { right: 100%; }
+.metal { position: absolute; left: 100%; margin-left: -1px; width: 5px; background: var(--key); border-radius: 0 2px 2px 0; transition: transform .08s;
+  will-change: transform; /* its own layer, or the tiny round corners leave stray pixels on the frame */ }
+.metal.up { top: calc(var(--frame) + var(--radius) + var(--h) * .13 + 5px); height: 38px; border-bottom-right-radius: 0; }
+.metal.down { top: calc(var(--frame) + var(--radius) + var(--h) * .13 + 45px); height: 38px; border-top-right-radius: 0; }
+.metal.power { top: calc(var(--frame) + var(--radius) + var(--h) * .13 + 117px); height: 34px; }
+/* Two more keys on the left, only in the LanRemote desktop app */
+/* Two more keys on the left, only in the LanRemote desktop app: the volume rocker mirrored, on whole pixels */
+.metal.left { display: none; left: -4px; margin: 0; height: 38px; border-radius: 2px 0 0 2px; background: var(--key-left); }
+.metal.shot { top: round(calc(var(--frame) + var(--radius) + var(--h) * .13 + 5px), 1px); border-bottom-left-radius: 0; }
+.metal.strip { top: round(calc(var(--frame) + var(--radius) + var(--h) * .13 + 45px), 1px); border-top-left-radius: 0; }
+body:has(#shot-key:active) .metal.shot, body:has(#strip-key:active) .metal.strip { transform: translateX(2px); }
+body:has(#volume-up:active) .metal.up, body:has(#volume-down:active) .metal.down, body:has(#power:active) .metal.power { transform: translateX(-2px); }
+.flank button {
+  display: flex; align-items: center; gap: 10px; min-width: 44px; height: 44px; padding: 0 12px;
+  border-radius: 12px; color: var(--muted); font-size: 13px; white-space: nowrap; transition: color .12s;
+}
+.flank button:nth-child(3) { margin-top: 24px; }
+#tools button { flex-direction: row-reverse; justify-self: end; }
+#keys button { justify-self: start; }
+.flank button:active:enabled { color: var(--accent); }
+#type[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, #0000); }
+@media (max-width: 1179px) { .flank span { display: none; } }
+[data-panel] .flank span { display: none; }
+
+/* Back, Home and Recent apps: a key bar as wide as the phone */
+#dock {
+  width: calc(var(--w) + 2 * var(--frame)); max-width: 440px; height: var(--dock); display: flex; border-radius: 23px;
+  background: var(--panel); box-shadow: inset 0 0 0 1px var(--line), 0 6px 14px -8px #0006;
+}
+#dock button { flex: 1; display: grid; place-items: center; border-radius: inherit; transition: background .12s; }
+#dock svg { width: 24px; height: 24px; }
+#dock button:active:enabled { background: var(--hover); color: var(--accent); }
+
+/* Sign-in is the phone's own lock screen. It fades into the live picture. */
+#lock, .notice { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .28s, visibility .28s; }
+#lock {
+  display: flex; flex-direction: column; justify-content: space-between; padding: 13cqh 20px 7cqh; text-align: center;
+  background: radial-gradient(150cqmin 150cqmin at 108% 4%, var(--lock-shape) 99.7%, #0000), linear-gradient(var(--lock-top), var(--lock-low));
+}
+body:is([data-view=signin], [data-view=busy], [data-view=connecting]) #lock,
+[data-view=off] #asleep, [data-view=lost] #lost, [data-view=consent] #consent { opacity: 1; visibility: visible; }
+.clock { display: grid; gap: 2px; }
+#clock {
+  font: 300 clamp(40px, 17cqmin, 68px)/1.05 "Segoe UI Variable Display", "Segoe UI", system-ui, Roboto, sans-serif;
+  font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+}
+#date { color: var(--muted); }
+.entry { display: none; gap: 10px; width: 100%; max-width: 320px; margin: 0 auto; }
+[data-view=signin] #signin, [data-view=busy] #busy, [data-view=connecting] #connecting { display: grid; }
+.entry h1 { font-size: 18px; margin-bottom: 4px; overflow-wrap: anywhere; }
+.entry h2, .notice h2 { font-size: 16px; overflow-wrap: anywhere; }
+.entry p { color: var(--muted); text-wrap: balance; }
+.entry .lead, .entry .spinner { justify-self: center; }
+.entry .lead { width: 32px; height: 32px; stroke-width: 1.4; color: var(--muted); }
+#busy p { margin-bottom: 8px; }
+#signin-hint { font-size: 12.5px; }
+.field { position: relative; }
+.field input {
+  width: 100%; height: 48px; padding: 0 48px 0 20px; font-size: 16px; user-select: text; -webkit-user-select: text;
+  border: 1px solid var(--field-line); border-radius: 24px; background: var(--field);
+}
+.field input::placeholder { color: var(--muted); opacity: 1; }
+.field input:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
+.field input[aria-invalid=true] { border-color: var(--danger); outline-color: var(--danger); }
+.field .icon { position: absolute; right: 2px; top: 2px; }
+.entry .error { color: var(--danger); font-size: 13px; }
+.error:empty, .error:not(:empty) + #signin-hint { display: none; }
+.check { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; font-size: 13px; text-align: left; cursor: pointer; }
+.check input { position: absolute; opacity: 0; }
+.box { flex: none; width: 20px; height: 20px; border: 1.5px solid var(--field-line); border-radius: 6px; color: #0000; }
+.box svg { width: 17px; height: 17px; stroke-width: 2.4; }
+.check :checked + .box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.check :focus-visible + .box { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* A remembered computer only needs the button */
+#use-password, [data-known] #signin :is(.field, .check, #signin-hint) { display: none; }
+[data-known] #use-password { display: inline-flex; }
+.button {
+  min-height: 44px; padding: 0 20px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: 24px; font-weight: 600; color: var(--text);
+}
+.button svg { width: 20px; height: 20px; stroke-width: 2; }
+.button.primary { min-height: 48px; background: var(--accent); color: var(--on-accent); }
+.button:active { opacity: .8; }
+.spinner {
+  width: 28px; height: 28px; border-radius: 50%; animation: spin .9s linear infinite;
+  border: 2.5px solid color-mix(in srgb, var(--accent) 25%, #0000); border-top-color: var(--accent);
+}
+@keyframes spin { to { rotate: 1turn; } }
+
+/* Screen off, waiting for the phone, and connection lost. Always on black glass. */
+.notice {
+  --accent: #71DFCA; --on-accent: #06251F; --text: #E9F3F2; --hover: #E9F3F21F;
+  display: grid; place-content: center; justify-items: center; gap: 18px; padding: 20px; text-align: center; color: var(--text);
+}
+.notice p { max-width: 260px; margin-top: 4px; color: #B4C6C9; text-wrap: balance; }
+.notice .primary { padding: 0 28px; }
+body:is([data-view=off], [data-view=consent]) #picture { opacity: 0; }
+[data-view=lost] #picture { opacity: .24; filter: grayscale(1); }
+[data-view=off] #power { color: var(--accent); opacity: 1; }
+[data-view=off] .metal.power { background: var(--accent); }
+
+/* Panels lie beside the phone, never over it */
+.panel {
+  display: none; position: fixed; z-index: 3; top: calc(var(--bar) + 4px); right: var(--edge); width: var(--panel-w);
+  max-height: calc(100dvh - var(--bar) - 20px); overflow: auto; padding: 6px; border-radius: 16px;
+  background: var(--panel); box-shadow: 0 0 0 1px var(--line), 0 16px 32px -16px #0007;
+}
+[data-panel=menu] #menu, [data-panel=help] #help, [data-panel=details] #details, [data-panel=sound] #sound { display: block; }
+/* The place the sound plays now */
+[data-sound][aria-pressed=true] { color: var(--accent); }
+[data-sound][aria-pressed=true] b::after { content: ''; display: inline-block; width: 15px; height: 9px; margin: 0 0 3px 8px; border: solid currentColor; border-width: 0 0 2px 2px; rotate: -45deg; scale: .7; }
+#details { width: 264px; right: auto; left: var(--edge); }
+.row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: 10px; text-align: left; }
+.row > svg { color: var(--muted); }
+.row b { font-weight: inherit; }
+.row small { display: block; font-size: 12.5px; color: var(--muted); }
+.row.danger, .row.danger > svg { color: var(--danger); }
+.panel hr { border: 0; height: 1px; margin: 6px 12px; background: var(--line); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; padding-left: 12px; }
+.panel p { padding: 4px 12px 8px; font-size: 13px; color: var(--muted); }
+dl { padding: 0 12px 6px; }
+dl div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
+dt { color: var(--muted); }
+dd { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+kbd { min-width: 24px; padding: 1px 6px; border-radius: 6px; font: inherit; font-size: 12px; text-align: center; box-shadow: inset 0 0 0 1px var(--line), inset 0 -1.5px 0 var(--line); }
+/* Only shown where the window has no room for the buttons themselves */
+.tight { display: none; }
+/* The page that explains how to trust the phone */
+#trust { max-width: 560px; height: 100%; margin: 0 auto; padding: 40px 20px; overflow: auto; user-select: text; -webkit-user-select: text; }
+#trust h1 { font-size: 24px; margin: 16px 0 8px; }
+#trust p, #trust li { color: var(--muted); margin: 8px 0; }
+#trust ol { padding-left: 20px; }
+#trust code { display: block; margin: 10px 0; padding: 12px 14px; border-radius: 12px; background: var(--panel); color: var(--text); font: 13px/1.6 Consolas, ui-monospace, monospace; overflow-wrap: anywhere; box-shadow: inset 0 0 0 1px var(--line); }
+#trust .button { margin: 12px 8px 12px 0; text-decoration: none; }
+#trust .button:not(.primary) { box-shadow: inset 0 0 0 1px var(--line); }
+[data-full][data-room=none] .tight { display: flex; }
+[data-full][data-room=none] hr.tight { display: block; }
+#toast {
+  position: fixed; z-index: 4; left: 50%; bottom: 72px; translate: -50%; max-width: min(90vw, 420px); padding: 10px 18px;
+  border-radius: 20px; background: #0B1417F2; color: #E9F3F2; font-size: 13px; text-align: center; box-shadow: 0 0 0 1px #35474D;
+}
+
+@media (hover: hover) {
+  .icon:hover, #status:hover, .row:hover, #dock button:enabled:hover, .button:hover { background: var(--hover); }
+  .icon:hover, .flank button:enabled:hover { color: var(--text); }
+  #type[aria-pressed=true]:hover, [data-view=off] #power:hover { color: var(--accent); }
+  .button.primary:hover { background: color-mix(in srgb, var(--accent) 90%, var(--text)); }
+}
+
+/* Landscape: the corner controls above, one row of controls below, and the phone between them */
+[data-orient=landscape]:not([data-full]) { --top: 64px; --bottom: 16px; --left: 32px; --right: 32px; }
+[data-orient=landscape] .flank { top: auto; bottom: 1px; grid-auto-flow: column; }
+[data-orient=landscape] #tools { left: 0; right: auto; }
+[data-orient=landscape] #keys { right: 0; left: auto; }
+[data-orient=landscape] .flank button, [data-orient=landscape] #tools button { flex-direction: row; gap: 8px; }
+[data-orient=landscape] .flank button:nth-child(3) { margin: 0; }
+[data-orient=landscape] .metal { top: auto; bottom: 100%; margin: 0 0 -1px; width: 38px; height: 5px; background: var(--rim); border-radius: 2px 2px 0 0; }
+[data-orient=landscape] .metal.up { left: calc(var(--frame) + var(--radius) + var(--w) * .13); }
+[data-orient=landscape] .metal.down { left: calc(var(--frame) + var(--radius) + var(--w) * .13 + 40px); }
+[data-orient=landscape] .metal.power { left: calc(var(--frame) + var(--radius) + var(--w) * .13 + 112px); width: 34px; }
+[data-orient=landscape]:has(#volume-up:active) .metal.up, [data-orient=landscape]:has(#volume-down:active) .metal.down,
+[data-orient=landscape]:has(#power:active) .metal.power { transform: translateY(2px); }
+[data-orient=landscape] #dock { width: 260px; }
+[data-compact] .flank span { display: none; }
+[data-compact] #dock { width: 156px; }
+/* No room for all three groups: the tools move into the menu */
+[data-narrow]:not([data-full]) #tools { display: none; }
+[data-narrow]:not([data-full]) #dock { justify-self: start; }
+[data-narrow] .tight:not([data-run=power]) { display: flex; }
+[data-narrow] hr.tight { display: block; }
+
+/* An open panel takes its own space where the phone would otherwise be under it */
+[data-orient=landscape][data-panel]:not([data-full]) { --right: calc(var(--panel-w) + 36px); }
+[data-orient=landscape] .panel { width: 264px; right: 12px; left: auto; }
+[data-orient=landscape][data-panel]:not([data-full]) { --panel-w: 264px; }
+@media (min-width: 641px) and (max-width: 1059px) {
+  [data-orient=portrait][data-panel]:not([data-full]) { --right: calc(var(--panel-w) + 68px); }
+  @media (max-width: 860px) { [data-orient=portrait][data-panel]:not([data-full]) { --top: var(--bar); } }
+  .panel, #details { left: auto; right: 12px; }
+}
+
+/* Full screen or own window: the picture edge to edge, controls in the spare black beside it */
+body[data-full] {
+  --top: 0px; --bottom: 0px; --left: 0px; --right: 0px; --frame: 0px; --dock: 0px; --gap: 0px; --radius: 0px;
+  --text: #E9F3F2; --muted: #C3D2D4; --hover: #E9F3F21F; --accent: #71DFCA; --panel: #19262B; --line: #35474D; --danger: #FFB4AB;
+  --side: calc(50vw + var(--w) / 2 + 16px);
+  --under: calc(50dvh + var(--h) / 2 + 16px);
+  /* Always on black, whatever the computer's theme is */
+  color-scheme: dark; --on-accent: #06251F; --lock-top: #1D3238; --lock-low: #122227; --lock-shape: #71DFCA0A; --field: #0B141799; --field-line: #6E868A;
+  background: #000;
+}
+[data-full] #brand { display: none; }
+[data-full] #device { background: none; box-shadow: none; }
+[data-full] .metal { display: none; }
+[data-full] #bar { display: contents; }
+[data-full] #status { position: fixed; z-index: 2; right: var(--side); top: 12px; padding: 0 12px; background: var(--panel); transition: opacity .2s; }
+[data-full] #status img, [data-full] #phone-name { display: none; }
+[data-full] :is(#keys, #tools, #dock, #actions) {
+  position: fixed; z-index: 2; inset: auto; width: auto; height: auto; padding: 4px; display: flex; flex-direction: column;
+  border-radius: 26px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); transition: opacity .2s;
+}
+[data-full] :is(#keys, #tools, #dock, #actions) button { flex: none; width: 44px; height: 44px; margin: 0; padding: 0; display: grid; place-items: center; border-radius: 50%; color: var(--text); }
+[data-full] #type[aria-pressed=true] { color: var(--accent); }
+[data-full] .flank span { display: none; }
+[data-full] :is(#keys, #dock) { left: var(--side); }
+[data-full] :is(#tools, #actions) { right: var(--side); }
+[data-full] #keys { top: calc(50dvh - 146px); }
+[data-full] #dock { top: calc(50dvh + 6px); }
+[data-full] #actions { top: calc(50dvh - 124px); }
+[data-full] #tools { top: calc(50dvh - 16px); }
+[data-full]:not([data-room=side]) #status { right: auto; left: 12px; }
+[data-full][data-room=under] :is(#keys, #tools, #dock, #actions) { flex-direction: row; top: var(--under); right: auto; bottom: auto; }
+[data-full][data-room=under] #tools { left: calc(50vw - 274px); }
+[data-full][data-room=under] #dock { left: calc(50vw - 122px); }
+[data-full][data-room=under] #keys { left: calc(50vw + 30px); }
+[data-full][data-room=under] #actions { left: calc(50vw + 182px); }
+/* The picture fills the window: navigation and the menu appear at the bottom edge only when asked for */
+[data-full][data-room=none] :is(#keys, #tools, #status) { display: none; }
+[data-full][data-room=none] :is(#dock, #actions) { flex-direction: row; top: auto; bottom: max(12px, env(safe-area-inset-bottom)); }
+[data-full][data-room=none] #dock { left: calc(50vw - 122px); right: auto; }
+[data-full][data-room=none] #actions { left: calc(50vw + 24px); right: auto; }
+[data-full][data-room=none] .panel { top: auto; bottom: 76px; right: max(12px, calc(50vw - 144px)); left: auto; max-height: calc(100dvh - 96px); }
+[data-full][data-idle]:not([data-panel]) :is(.group, #status):not(:focus-within, :hover) { opacity: 0; pointer-events: none; }
+#reveal { display: none; position: fixed; z-index: 2; left: calc(var(--side) - 16px); top: calc(50dvh - 44px); width: 44px; height: 88px; }
+#reveal::before { content: ""; position: absolute; inset: 12px auto 12px 8px; width: 5px; border-radius: 3px; background: #FFF; opacity: .75; box-shadow: 0 0 0 1px #000A; }
+[data-full][data-idle] #reveal { display: block; }
+[data-full]:not([data-room=side]) #reveal { left: calc(50vw - 44px); top: auto; bottom: 0; width: 88px; height: 28px; }
+[data-full]:not([data-room=side]) #reveal::before { inset: auto 12px 5px; width: auto; height: 5px; }
+
+/* Controlling one phone from another: one row of buttons along the bottom */
+@media (max-width: 640px) {
+  body:not([data-full]) { --bar: 52px; --top: 52px; --bottom: max(6px, env(safe-area-inset-bottom)); --left: 10px; --right: 10px; --frame: 6px; --dock: 48px; --gap: 8px; }
+  #bar { padding: 0 2px 0 8px; }
+  #status { padding: 0 6px; }
+  #status img { display: none; }
+  #phone-name { max-width: 34vw; }
+  body:not([data-full]) #dock { width: min(44vw, calc(100vw - 196px)); justify-self: center; }
+  body:not([data-full]) #tools { position: fixed; inset: 4px 92px auto auto; grid-auto-flow: column; }
+  body:not([data-full]) #keys { position: static; display: contents; }
+  body:not([data-full]) .flank button { width: 44px; margin: 0; padding: 0; justify-content: center; }
+  body:not([data-full]) #keys button { position: fixed; bottom: calc(var(--bottom) + 2px); }
+  #power { left: 8px; }
+  #volume-down { right: 50px; }
+  #volume-up { right: 6px; }
+  body[data-orient=landscape]:not([data-full]), body[data-orient=landscape][data-panel]:not([data-full]) { --left: 8px; --right: 8px; }
+  body[data-narrow]:not([data-full], [data-app]) #tools { display: grid; }
+  /* A panel becomes a sheet, and the phone shrinks to lie above it */
+  body[data-panel]:not([data-full]) { --sheet: min(316px, 52dvh); --bottom: calc(var(--sheet) + 10px); --dock: 0px; --gap: 0px; --right: 10px; }
+  body[data-panel]:not([data-full]) :is(#dock, #keys button) { display: none; }
+  body:not([data-full]) .panel { inset: auto 0 0; width: auto; height: var(--sheet); max-height: none; border-radius: 20px 20px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+}
+@media (max-width: 359px) { body:not([data-full]) #screenshot { display: none; } body:not([data-full]) #tools { inset-inline-end: 90px; } }
+
+/* Low windows: the lock screen uses the window's shape, so the form is never squeezed */
+@media (max-height: 620px) {
+  body:not([data-app]):is([data-view=signin], [data-view=busy], [data-view=connecting]) { --ar: min(1.9, calc(100vw / 100dvh)) !important; --h: calc(100dvh - 96px); --w: min(calc(100vw - 64px), 620px); --left: 8px; --right: 8px; --dock: 0px; --gap: 0px; --radius: 32px; }
+  body:not([data-app]):is([data-view=signin], [data-view=busy], [data-view=connecting]) .metal { display: none; }
+  .clock { display: none; }
+  #lock { justify-content: center; padding: 12px 20px; overflow: auto; }
+  .entry { gap: 6px; }
+}
+@media (max-height: 480px) and (min-width: 641px) {
+  body:not([data-full]) { --bar: 48px; --frame: 6px; --dock: 44px; --gap: 6px; }
+  body[data-orient=landscape]:not([data-full]) { --top: 50px; --bottom: 6px; }
+}
+
+/* Nothing fades in from nowhere while the page loads */
+body:not([data-ready]) :is(*, ::before, ::after) { transition: none !important; }
+@media (pointer: coarse) { .check { min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition: none !important; }
+  .spinner { animation-duration: 4s; }
+}
+
+/* The LanRemote desktop app: the window is the phone and nothing else. The window's size follows the picture's
+   shape, using the same margins (windows/panel/Viewer.cpp). A strip with controls appears above the phone. */
+html:has([data-app]) { background: none; }
+body[data-app] {
+  --top: 42px !important; --bottom: 8px !important; --left: 8px !important; --right: 8px !important;
+  --frame: 9px !important; --dock: 0px !important; --gap: 0px !important;
+  --shadow: 0 1px 3px #0007, 0 3px 8px -2px #0006;
+  background: none; cursor: default;
+}
+[data-app] :is(#dock, #tools, #reveal, #full) { display: none; }
+body[data-app] #bar {
+  /* A little narrower than the phone, except where its buttons need the room */
+  display: flex; left: 0; right: 0; margin-inline: auto; top: 2px; width: max(calc(100vw - 72px), min(calc(100vw - 16px), 292px)); height: 36px; padding: 0 2px; gap: 2px; border-radius: 18px;
+  background: var(--panel); box-shadow: 0 0 0 1px var(--line), 0 2px 6px #0005; pointer-events: auto; opacity: 0; transition: opacity .18s;
+}
+/* The strip shows only while its key on the left of the frame is on */
+body[data-app]:not([data-strip]) #bar { visibility: hidden; }
+body[data-app][data-strip] #bar { opacity: 1; }
+[data-app] #bar .icon { width: 34px; height: 34px; }
+[data-app] #bar svg { width: 19px; height: 19px; }
+[data-app] :is(#bar img, #phone-name) { display: none; }
+[data-app] :is(#brand, #status) { min-height: 34px; padding: 0 10px; border-radius: 17px; }
+[data-app] #brand { font-size: 13px; }
+/* On a small window the buttons need the room. The delay is still in the details. */
+[data-app] #status { padding: 0 4px; overflow: hidden; }
+[data-app] #delay { overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 335px) { [data-app] :is(#delay, #mode) { display: none; } }
+[data-app] :is(#cap, #frame-actions) { display: flex; }
+[data-app] #frame-actions { margin-left: 0; }
+[data-app] #close:hover { background: #C42B1C; color: #FFF; }
+[data-app] #pin-bar[aria-pressed=true] { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, #0000); }
+/* The smallest windows have no room for it. The menu still has Keep on top. */
+@media (max-width: 290px) { [data-app] #pin-bar { display: none; } }
+/* The menu has Sound as well */
+@media (max-width: 330px) { [data-app] #sound-bar { display: none !important; } }
+body[data-app]:is([data-view=signin], [data-view=busy], [data-view=connecting]) #cap { display: none; }
+/* The frame's own keys. The buttons lie over them and stay invisible. */
+body[data-app]:not([data-full]) #keys { display: grid; position: absolute; left: auto; right: -7px; top: var(--at); bottom: auto; }
+body[data-app]:not([data-full]) #keys button { position: static; min-width: 0; width: 20px; height: 44px; padding: 0; opacity: 0; }
+body[data-app]:not([data-full]) #keys button:nth-child(3) { margin: 24px 0 0; }
+body[data-app]:has(#volume-up:hover) .metal.up, body[data-app]:has(#volume-down:hover) .metal.down, body[data-app]:has(#power:hover) .metal.power { background: var(--accent); }
+body[data-app][data-orient=landscape]:not([data-full]) #keys { left: calc(var(--frame) + var(--radius) + var(--w) * .13); right: auto; top: -7px; grid-auto-flow: column; }
+body[data-app][data-orient=landscape]:not([data-full]) #keys button { width: 40px; height: 20px; }
+body[data-app][data-orient=landscape]:not([data-full]) #keys button:nth-child(3) { margin: 0 0 0 32px; }
+body[data-app]:not([data-full]) .metal.left { display: block; }
+body[data-app][data-strip] .metal.strip, body[data-app]:has(#shot-key:hover:not(:disabled)) .metal.shot, body[data-app]:has(#strip-key:hover) .metal.strip { background: var(--accent); }
+body[data-app]:not([data-full]) #side { display: grid; gap: 2px; position: absolute; left: -7px; top: calc(var(--at) + 5px); }
+body[data-app]:not([data-full]) #side button { min-width: 0; width: 20px; height: 38px; padding: 0; opacity: 0; }
+body[data-app][data-orient=landscape]:not([data-full]) #side { top: auto; bottom: -7px; left: calc(var(--frame) + var(--radius) + var(--w) * .13 + 5px); grid-auto-flow: column; }
+body[data-app][data-orient=landscape]:not([data-full]) #side button { width: 38px; height: 20px; }
+[data-orient=landscape] .metal.left { top: 100%; bottom: auto; margin: -1px 0 0; width: 38px; height: 5px; border-radius: 0 0 2px 2px; background: var(--rim); }
+[data-orient=landscape] .metal.shot { left: round(calc(var(--frame) + var(--radius) + var(--w) * .13 + 5px), 1px); border-bottom-right-radius: 0; }
+[data-orient=landscape] .metal.strip { left: round(calc(var(--frame) + var(--radius) + var(--w) * .13 + 45px), 1px); border-bottom-left-radius: 0; }
+[data-orient=landscape]:has(#shot-key:active) .metal.shot, [data-orient=landscape]:has(#strip-key:active) .metal.strip { transform: translateY(-2px); }
+/* There is nothing beside the phone, so panels open on its glass */
+body[data-app] :is(.panel, #details) { inset: 60px 26px auto; width: auto; max-width: 340px; height: auto; max-height: calc(100dvh - 86px); margin: 0 auto; border-radius: 16px; padding-bottom: 6px; }
+[data-app] .tight { display: flex; }
+[data-app] hr.tight { display: block; }
+
+/* The LanRemote Android app: the other phone fills the screen. Its own gesture bar stays free. */
+[data-app-phone][data-full][data-room=none] #reveal { left: auto; right: 0; bottom: auto; top: calc(50dvh - 44px); width: 26px; height: 88px; }
+[data-app-phone][data-full][data-room=none] #reveal::before { inset: 12px 4px 12px auto; width: 5px; height: auto; }
+[data-app-phone] #full { display: none !important; }
+/* Signing in fills whatever this phone's shape or its keyboard leaves. */
+body[data-app-phone][data-full]:is([data-view=signin], [data-view=busy], [data-view=connecting]) {
+  --w: 100vw; --h: 100dvh; --top: 0px; --bottom: 0px; --left: 0px; --right: 0px; --frame: 0px; --radius: 0px;
+}
+body[data-app-phone][data-full]:is([data-view=signin], [data-view=busy], [data-view=connecting]) #reveal { display: none; }

@@ -15,8 +15,15 @@ android {
         applicationId = "dev.rupom.lanremote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "3.3.0"
+        versionCode = 15
+        versionName = "3.4.0"
+    }
+
+    // Phone hosting uses the same native transport as the desktop hosts.
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild.cmake {
+        path = file("src/main/cpp/CMakeLists.txt")
+        version = "3.22.1"
     }
 
     // Keep debug installs small. CI builds all release filters plus the universal APK.
@@ -49,6 +56,13 @@ android {
                 "proguard-rules.pro",
             )
         }
+        // The release code under its own ID, so it installs next to the signed app without the release key.
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
@@ -59,6 +73,7 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+        aidl = true
     }
 
     lint {

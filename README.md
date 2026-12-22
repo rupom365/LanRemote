@@ -13,17 +13,103 @@
 | Windows | x64 or x86 installer, or portable ZIP | Share your PC, manage viewers and control access to input, clipboard, files and audio. |
 | macOS 13+ | Apple Silicon or Intel DMG | Share a display with optional sound and remote input. Open another computer in your browser. |
 | Linux x64 | DEB, RPM or AppImage | Host an X11 or Wayland desktop using GTK and GStreamer. System libraries are required. |
-| Android 8+ | Signed universal APK or an architecture-specific APK | Find nearby Windows PCs, control the pointer, type with your phone keyboard and wake compatible PCs. |
+| Android 8+ | Signed universal APK or an architecture-specific APK | Control PCs and other Android phones, type with your phone keyboard and wake compatible PCs. Use your phone from a computer or another phone with a password. |
 | Browser | Open the host address directly | Connect from another device without installing a viewer. |
 
 [Download all packages and SHA-256 checksums](https://github.com/rupom365/LanRemote/releases/latest) · [Mac and Linux requirements](docs/DESKTOP.md) · [Release history](CHANGELOG.md)
 
 Windows and Linux packages are unsigned. Mac builds are ad hoc signed and do not have Apple notarization. Android uses the package `dev.rupom.lanremote`. If you are switching from an older package name, pair again and revoke the old device key.
 
+## Control your Android phone from a computer
+
+Set it up once. After that, open the phone's address in a browser and use the phone as if it were in your hand. There is no pairing and nothing to approve each time.
+
+1. On the phone, open LanRemote, choose **Control this phone**, pick a password of at least eight characters and turn hosting on.
+2. On a computer in the same network, open the address the phone shows, for example `http://192.168.1.23:7575`. On Windows, open **Devices** in LanRemote instead. It finds the phone and opens it in [its own window](#your-devices-on-windows). LanRemote on another Android device lists it under **Nearby devices**.
+3. Enter the password. **Stay signed in on this computer** connects with one click, or by itself, next time.
+
+Hosting stays on in the background and comes back after an app update or a restart of the phone.
+
+### From another Android phone
+
+Choose the phone under **Nearby devices** or add its address with **Add device**, then tap **Connect**. The other phone fills the screen and turns with it. Android's Back goes to the other phone. Pull the handle at the right edge for its Home and Recent buttons, the menu and **Disconnect**. Screenshots go to Pictures/LanRemote on Android 10 and later.
+
+### Direct control (recommended)
+
+By default Android treats the connection as screen casting. It asks for consent, shows a casting icon and, on recent versions, stops when the phone locks. Touch then needs the **LanRemote touch control** accessibility service.
+
+Direct control removes all of that. Like [scrcpy](https://github.com/Genymobile/scrcpy), it uses Android's debugging permissions. The phone can be used while locked, you can enter its PIN from the computer, and you can turn the phone's own display off while you work.
+
+1. On the phone, open **About phone** and tap **Build number** seven times. In **Developer options** turn on **USB debugging**. On Xiaomi, Redmi and POCO phones also turn on **USB debugging (Security settings)**.
+2. Connect the phone to the computer by USB and accept the debugging question.
+3. Run [`android/phone-setup.ps1`](android/phone-setup.ps1) with PowerShell and follow its steps. It needs `adb` from [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools).
+
+On Android 11 and later the last step lets the phone start direct control by itself after a restart. On older versions, run the script again after a restart. Keep USB debugging on. If LanRemote was stopped, opening it brings hosting back.
+
+### Keep it reachable
+
+Some phones pause apps when the screen goes off, and then no computer can connect. **Control this phone** shows **Keep it reachable** when that can happen. On Xiaomi, Redmi and POCO phones set the battery option to **No restrictions** and turn on **Autostart** for LanRemote.
+
+### Sound
+
+With direct control, the phone's sound comes to the computer as well. Choose where it plays with the sound button in the strip of the phone window, or under **Sound** in the menu:
+
+- **Only on this computer.** The phone stays silent, as with headphones. Android 12 and later.
+- **On the phone and this computer.** Android 13 and later.
+- **Only on the phone.** No sound is sent.
+
+Each computer remembers its choice. A computer that may only watch leaves the sound on the phone. Apps that forbid recording, such as some calls and streaming apps, play only on the phone.
+
+### Keep the phone awake
+
+**Keep the phone awake** under **Control this phone** stops the screen from turning off by itself while a computer is connected. It is on by default. Turn it off to let the phone's usual screen timeout apply, which ends the picture when the screen goes dark.
+
+### HTTPS
+
+Video, touch and typing are always encrypted, and the password is never sent. HTTPS also protects the page itself. Turn on **HTTPS on your local network** under **Encryption**. Each computer has to trust the phone once:
+
+1. Open the phone's address. It shows a page with the certificate and the steps.
+2. Compare the certificate's SHA-256 fingerprint with the one in LanRemote on the phone.
+3. Install it for the current user, restart the browser and open the address again.
+
+The certificate can only vouch for private network and Mesh addresses, never for a website. A new address on the same phone needs no new certificate. After switching between HTTP and HTTPS, enter the password again, because browsers keep the two apart.
+
+### Away from home with Cloudflare Mesh
+
+Connect the phone and the computer to the same [Cloudflare Mesh](#optional-cloudflare-mesh-access) with the Cloudflare One app. Then turn on **Available over Mesh** under **Control this phone** and open the address that starts with `100.` on the computer. In LanRemote on another Android device, enter it as the Mesh address. The password is always required, and HTTPS over Mesh is a separate switch. Android runs one VPN at a time, so Mesh does not work next to another VPN app.
+
+### In the browser
+
+| Action | Result on the phone |
+|---|---|
+| Click, hold or drag | Tap, long-press or swipe |
+| Scroll wheel, or Ctrl + wheel | Scroll, or pinch to zoom |
+| Move the mouse | With direct control, the cursor shows what is under it: a button, a text field, a slider or nothing |
+| Type or paste | Text goes into the selected field. Tap a field first. |
+| Right-click or Esc | Back |
+| Alt+H, Alt+R, Alt+N | Home, recent apps, notifications |
+| Alt+P, Alt+↑, Alt+↓ | Power, volume up, volume down |
+| Alt+S, Alt+Enter | Save a screenshot, full screen |
+
+The menu can open the phone in its own window without browser controls. Click the delay for frame rate and data rate. For the lowest delay, connect the computer by Ethernet or 5 GHz Wi-Fi. If the phone cannot encode fast enough, LanRemote lowers the picture size instead of letting the delay grow. The browser must support H.264, which all current major browsers do.
+
+One computer can use the phone at a time. Another one can take over after signing in. Ending the connection leaves the phone as it was found: locked again if it was locked. File transfer is not included, and sound needs direct control. Apps that block screenshots, such as banking apps, appear black. Read the [security notes](SECURITY.md) first.
+
+## Your devices on Windows
+
+**Devices** in LanRemote for Windows keeps the phones and computers you control. Pick one under **Nearby**, or choose **Add device** and enter its address.
+
+- **A phone** opens as a phone on your desktop: its screen and frame, without a window around it. The two keys on the left of its frame save a screenshot and show or hide a strip above the phone with Back, Home, Recent, the menu, a pin that keeps it above all other windows, minimize and close. Drag the frame to move the phone and a corner to resize it.
+- **A computer** opens in an ordinary window with full-screen support. To keep it above other windows, right-click its title bar and choose **Keep on top**.
+
+Use **⋯** beside a device to rename it, change its address or remove it together with its saved sign-in.
+
+A phone that uses HTTPS shows **Trust**. Compare the fingerprint with the one in LanRemote on the phone before you accept. The windows use Microsoft Edge WebView2, which is part of Windows 11 and most Windows 10 installations. Without it, devices open in your browser. The Mac and Linux apps open devices in the browser.
+
 ## Connect
 
 1. **Start the host.** On Windows, open LanRemote, set a unique password and enable **Remote access**. For the portable build, extract the ZIP and keep the Web folder beside `LanRemote.exe`. On Mac or Linux, select the network address and display, set a LAN password and choose **Start sharing**.
-2. **Open the viewer.** From another device on the same trusted network, open the host’s full address in a browser. On Android, pick a discovered PC or use **Add computer**. Use your own host address, for example `http://192.168.1.42:7575`.
+2. **Open the viewer.** From another device on the same trusted network, open the host’s full address in a browser. On Android, pick a discovered device or use **Add device**. On Windows, use [**Devices**](#your-devices-on-windows). Use your own host address, for example `http://192.168.1.42:7575`.
 3. **Sign in.** Enter your LanRemote password. For a personal device, you can [pair a trusted key](#trusted-devices) for future connections. Away from home, use [Cloudflare Mesh](#optional-cloudflare-mesh-access).
 
 > [!WARNING]

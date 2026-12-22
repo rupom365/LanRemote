@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('x64','x86')][string]$Architecture='x64',
-    [string]$Version='3.3.0',
+    [string]$Version='3.4.0',
     [string]$Cache=(Join-Path $env:LOCALAPPDATA 'LanRemoteBuild'),
     [switch]$Tests,
     [switch]$UnitTests,
@@ -19,6 +19,7 @@ try {
     }
     & "$root/tailrtc/scripts/build_mbedtls_min.ps1" -Architecture $Architecture | Out-Host
 
+    $webview = & "$PSScriptRoot/webview2.ps1" -Cache $Cache
     $build="$Cache/build-$Architecture"
     $platform=if ($Architecture -eq 'x86') {'Win32'} else {'x64'}
     $buildUnitTests=if($Tests -or $UnitTests){'ON'}else{'OFF'}
@@ -26,6 +27,7 @@ try {
     & cmake -S "$root/windows" -B $build -A $platform `
         "-DLANREMOTE_BUILD_TESTS=$buildUnitTests" `
         "-DLANREMOTE_HTTP_TESTS=$buildHttpTests" `
+        "-DLANREMOTE_WEBVIEW2=$($webview.Replace('\','/'))" `
         "-DLANREMOTE_VERSION=$Version" | Out-Host
     if($LASTEXITCODE -ne 0){throw 'CMake configure failed'}
 } finally {

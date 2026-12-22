@@ -1,5 +1,6 @@
 package dev.rupom.lanremote
 
+import android.annotation.SuppressLint
 import android.content.Intent
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -9,6 +10,8 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import android.os.Bundle
 import android.text.InputType
 import android.view.*
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.*
@@ -115,8 +118,8 @@ class MainActivity : AppCompatActivity() {
         })
         page.gap(20)
         page.addView(row().apply {
-            stretch(label("Computers", 30, true).apply { letterSpacing = -0.035f })
-            addView(icon(R.drawable.ic_reload, "Refresh computers") { refresh(true) })
+            stretch(label("Devices", 30, true).apply { letterSpacing = -0.035f })
+            addView(icon(R.drawable.ic_reload, "Refresh devices") { refresh(true) })
         })
         page.gap(14)
         val wide = resources.configuration.screenWidthDp >= 700
@@ -134,12 +137,19 @@ class MainActivity : AppCompatActivity() {
         }
         saved = column()
         library.addView(saved)
-        library.addView(action("Add computer") { edit(null) }.apply {
+        library.addView(action("Add device") { edit(null) }.apply {
             setIconResource(R.drawable.ic_plus)
             iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
         }, -1, -2)
+        library.addView(MaterialButton(this, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
+            text = "Control this phone"
+            isAllCaps = false
+            setIconResource(R.drawable.ic_link_pc)
+            iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
+            setOnClickListener { startActivity(Intent(this@MainActivity, dev.rupom.lanremote.host.HostActivity::class.java)) }
+        }, -1, -2)
         if (!wide) network.gap(24)
-        network.addView(section("Nearby computers"))
+        network.addView(section("Nearby devices"))
         network.gap(8)
         nearby = column()
         network.addView(nearby)
@@ -155,6 +165,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        dev.rupom.lanremote.host.HostService.resume(this)
         if (requestedOrientation != settings.orientation) requestedOrientation = settings.orientation
         refresh(settings.autoDiscover)
     }
@@ -210,7 +221,7 @@ class MainActivity : AppCompatActivity() {
         val body = column(16)
         val heading = row()
         val visual = ImageView(this@MainActivity).apply {
-            setImageResource(R.drawable.ic_computer)
+            setImageResource(if (pc.isPhone) R.drawable.ic_phone else R.drawable.ic_computer)
             setColorFilter(getColor(R.color.md_primary))
             setPadding(dp(10), dp(10), dp(10), dp(10))
             background = GradientDrawable().apply {
@@ -225,7 +236,7 @@ class MainActivity : AppCompatActivity() {
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
-            addView(label(if (pc.endpoint.isMesh()) "Cloudflare Mesh" else "Local network", 13))
+            addView(label((if (pc.isPhone) "Phone  ·  " else "") + if (pc.endpoint.isMesh()) "Cloudflare Mesh" else "Local network", 13))
         })
         if (known && pc.hasWakeIp) heading.addView(icon(R.drawable.ic_wake_pc,
             "Wake " + pc.displayName) { wake(pc) }.apply {
@@ -269,8 +280,8 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_HORIZONTAL
             addView(ImageView(context).apply { setImageResource(R.drawable.desk) }, dp(188), dp(108))
             gap(12)
-            addView(label("Connect your first PC", 20, true).apply { gravity = Gravity.CENTER })
-            addView(label("Enter the address from LanRemote on your PC or choose a nearby computer.", 14).apply {
+            addView(label("Connect your first device", 20, true).apply { gravity = Gravity.CENTER })
+            addView(label("Control a PC or another phone. Enter the address LanRemote shows there, or choose a nearby device.", 14).apply {
                 gravity = Gravity.CENTER
                 maxWidth = dp(310)
                 setLineSpacing(dp(3).toFloat(), 1f)
@@ -288,7 +299,7 @@ class MainActivity : AppCompatActivity() {
         if (computers.isEmpty()) emptyLibrary()
         scan = lifecycleScope.launch {
             for (pc in computers) card(saved, pc, true)
-            val message = label(if (discover) "Looking for PCs…" else "Tap Refresh to search this network.")
+            val message = label(if (discover) "Looking for devices…" else "Tap Refresh to search this network.")
             val hint = row().apply {
                 addView(ImageView(context).apply {
                     setImageResource(R.drawable.ic_network)
@@ -316,12 +327,32 @@ class MainActivity : AppCompatActivity() {
         secrets.removePassword(pc.id)
         SessionCookies.clear(pc.endpoint)
         pc.mesh?.let(SessionCookies::clear)
+        // A phone's page keeps its own sign-in. Only a page of the same address can remove that.
+        if (pc.isPhone) listOfNotNull(pc.endpoint, pc.mesh).distinct().forEach(::forgetPages)
+    }
+
+    private fun forgetPages(address: Endpoint) {
+        forgetPage(address.copy(https = false))
+        forgetPage(address.copy(https = true))
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun forgetPage(address: Endpoint) {
+        val page = WebView(this)
+        page.settings.javaScriptEnabled = true
+        page.settings.domStorageEnabled = true
+        page.settings.blockNetworkLoads = true
+        page.webViewClient = object : WebViewClient() {
+            // Storage is written a moment after the page has finished. This view is on no screen, so its own queue never runs.
+            override fun onPageFinished(view: WebView, url: String) { window.decorView.postDelayed({ view.destroy() }, 1000) }
+        }
+        page.loadDataWithBaseURL(address.origin + "/", "<script>localStorage.removeItem('lanremote-device')</script>", "text/html", "utf-8", null)
     }
 
     private fun wake(pc: Computer) {
         if (!pc.canWake) {
             dialog().setTitle("Wake-on-LAN needs a MAC address")
-                .setMessage("Connect to this PC on the LAN once to learn its MAC address, or enter it in Edit computer.")
+                .setMessage("Connect to this PC on the LAN once to learn its MAC address, or enter it in Edit device.")
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.menu_edit) { _, _ -> edit(pc) }.show()
             return
@@ -352,7 +383,7 @@ class MainActivity : AppCompatActivity() {
     private fun edit(pc: Computer?) {
         val name = field("Name (optional)", pc?.name.orEmpty())
         val alternateRoute = pc?.mesh?.takeUnless { it == pc.endpoint }
-        val address = field("PC IP address", pc?.host.orEmpty())
+        val address = field("IP address", pc?.host.orEmpty())
         val mesh = field("Mesh IP (optional)", alternateRoute?.host.orEmpty())
         fun portField(value: Int?) = field("Port", value?.toString().orEmpty()).apply {
             editText!!.inputType = InputType.TYPE_CLASS_NUMBER
@@ -436,7 +467,7 @@ class MainActivity : AppCompatActivity() {
             }
             val existing = store.find(ep.host, ep.port)
             if (existing != null && existing.id != pc?.id) {
-                address.error = "This PC is already saved"
+                address.error = "This device is already saved"
                 return@setOnClickListener
             }
             val title = name.value().trim()
@@ -449,6 +480,9 @@ class MainActivity : AppCompatActivity() {
             val base = pc?.takeIf { sameHost } ?: Computer(pc?.id ?: ComputerStore.newId(),
                 "", false, ep.host, ep.port, true, null, 0, emptyList())
             if (pc?.mesh != remote) pc?.mesh?.let(SessionCookies::clear)
+            // Comparing without the protocol keeps the sign-in when only that changed.
+            if (pc != null && sameHost && pc.isPhone)
+                pc.mesh?.takeIf { it.host != remote?.host || it.port != remote.port }?.let(::forgetPages)
             fun overrideFor(ip: TextInputLayout, number: TextInputLayout, parsed: Endpoint): Int? {
                 val inline = ip.value().substringAfter("://").substringBefore('/').contains(':')
                 return parsed.port.takeIf { number.value().isNotBlank() || inline }
@@ -464,14 +498,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun connectionError(endpoint: Endpoint, result: HelloResult) {
+    /**
+     * A phone's page takes the password, so a phone that proved itself over HTTPS may not fall back to HTTP unnoticed.
+     * @return true if the owner is being asked.
+     */
+    private fun asksToLeaveHttps(pc: Computer, ep: Endpoint, result: HelloResult.Ok): Boolean {
+        if (!ep.https || result.secure || !pc.isPhone) return false
+        dialog().setTitle("Continue without HTTPS?")
+            .setMessage(pc.displayName + " used HTTPS before and now answers without it. If nobody turned HTTPS off there, " +
+                "another device may be pretending to be it and could read what you enter.")
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton("Continue") { _, _ ->
+                val updated = useProtocol(pc, ep, result)
+                // Afterwards, when the job that found this has ended.
+                window.decorView.post { if (ep.isMesh()) connectMesh(updated, ep.copy(https = false)) else connect(updated) }
+            }.show()
+        return true
+    }
+
+    private fun connectionError(endpoint: Endpoint, result: HelloResult, pc: Computer) {
+        val phone = pc.isPhone
+        val unknown = pc.deviceType == null // added by address and never reached
         val route = if (endpoint.isMesh()) "Mesh" else "LAN"
         val reason = when (result) {
-            HelloResult.CertificateError -> "The certificate is not trusted or does not match this IP. Verify the PC's CA fingerprint and install its current CA in Android settings."
+            HelloResult.CertificateError -> if (phone) "This device does not trust the other phone yet. There, open Control this phone, Encryption, and share the certificate to this device. Compare the fingerprint, then install it in Android settings under Install a certificate, CA certificate."
+                else if (unknown) "This device does not trust the other one yet. On a phone, open Control this phone, Encryption, and share the certificate to this device. On a PC, get it from the Network page. Compare the fingerprint, then install it in Android settings as a CA certificate."
+                else "The certificate is not trusted or does not match this IP. Verify the PC's CA fingerprint and install its current CA in Android settings."
             HelloResult.TlsError -> "The HTTPS handshake failed. Check Require HTTPS on $route on the PC and verify its certificate."
             HelloResult.Denied -> "The PC refused $route access. Check the host's access settings."
             HelloResult.NotLanRemote -> "The address did not return a LanRemote response. Check the port."
-            else -> if (endpoint.isMesh()) "The Mesh route is present. Check the PC's Mesh URL, access settings and firewall."
+            else -> if (phone) "Check that hosting is on under Control this phone on the other phone, and that both are on the same network."
+                    else if (unknown) "Check the address and that LanRemote accepts connections there. On a phone, turn on Control this phone."
+                    else if (endpoint.isMesh()) "The Mesh route is present. Check the PC's Mesh URL, access settings and firewall."
                     else "Check the PC address, port and Wi-Fi."
         }
         dialog().setTitle("$route connection failed").setMessage(endpoint.display + "\n\n" + reason)
@@ -494,11 +552,15 @@ class MainActivity : AppCompatActivity() {
         connection = lifecycleScope.launch {
             val result = HostApi.probe(address, 4500)
             if (LanNetworks.meshNetwork(address) != network) return@launch toast("Mesh route changed. Reconnect.")
-            if (result !is HelloResult.Ok) return@launch connectionError(address, result)
+            if (result !is HelloResult.Ok) return@launch connectionError(address, result, savedPc)
+            if (asksToLeaveHttps(savedPc, address, result)) return@launch
             val pc = useProtocol(savedPc, address, result)
             val remote = address.copy(https = result.secure)
-            val login = HostApi.trust(remote, pc.id, false)
-            if (login == null) {
+            // A phone's page signs in by itself, also over Mesh.
+            val phone = result.info.platform == "android"
+            result.info.deviceType?.let { type -> if (type != pc.deviceType) store.update(pc.id) { it.copy(deviceType = type) } }
+            val login = if (phone) null else HostApi.trust(remote, pc.id, false)
+            if (login == null && !phone) {
                 val info = result.info
                 if (LanNetworks.meshNetwork(remote) != network) return@launch toast("Mesh network changed. Reconnect.")
                 if (info.meshPassword) return@launch signIn(pc, info, remote, network)
@@ -509,7 +571,7 @@ class MainActivity : AppCompatActivity() {
                 return@launch
             }
             if (LanNetworks.meshNetwork(remote) != network) return@launch toast("Mesh network changed. Reconnect.")
-            SessionCookies.install(remote, login.cookies)
+            login?.let { SessionCookies.install(remote, it.cookies) }
             startActivity(Intent(this@MainActivity, ViewerActivity::class.java)
                 .putExtra("id", pc.id).putExtra("mesh", true).putExtra("network", network.networkHandle))
         }
@@ -533,13 +595,16 @@ class MainActivity : AppCompatActivity() {
         if (!ep.isLocal()) return toast("Use a private IPv4 address")
         connection = lifecycleScope.launch {
             val result = HostApi.probe(ep, 3500)
-            if (result !is HelloResult.Ok) return@launch connectionError(ep, result)
+            if (result !is HelloResult.Ok) return@launch connectionError(ep, result, savedPc)
+            if (asksToLeaveHttps(savedPc, ep, result)) return@launch
             val pc = useProtocol(savedPc, ep, result)
             val cookie = SessionCookies.header(pc.endpoint)
             val info = if (!result.info.deviceTrust && cookie != null)
                 (HostApi.hello(pc.endpoint, 3500, cookie) as? HelloResult.Ok)?.info ?: result.info
                 else result.info
             when {
+                // A phone's page signs in by itself. The password never leaves it, so do not ask for it here.
+                info.platform == "android" -> open(pc, info)
                 !info.passwordRequired -> open(pc, info)
                 info.deviceTrust && trusted(pc) -> open(pc, info)
                 !info.deviceTrust && info.authenticated -> open(pc, info)
@@ -700,6 +765,7 @@ class MainActivity : AppCompatActivity() {
             }
             prefs.edit().putInt("port", number).apply()
             store.applyDefaultPort(number)
+            if (dev.rupom.lanremote.host.HostService.status.value.running) dev.rupom.lanremote.host.HostService.start(this)
             settings.autoDiscover = discover.isChecked
             settings.keepScreenOn = awake.isChecked
             settings.autoRotate = rotate.isChecked

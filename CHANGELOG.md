@@ -1,5 +1,20 @@
 # Changelog
 
+## v3.4.0 (2026-12-22)
+
+- Use your Android phone from a computer's browser. Set a password once and connect whenever you want, without pairing. Hosting stays on and returns after a restart.
+- Direct control uses Android's debugging permissions instead of screen casting. There is no consent prompt or casting icon, it works on the lock screen, and the phone's display can be off while you use it. Casting with the touch control accessibility service remains for phones without it.
+- New viewer that looks and behaves like the phone: sign in on its lock screen, use its power and volume buttons, open it in its own window, and reconnect by itself.
+- Optional HTTPS for the phone with a certificate that works only for private addresses, and access away from home through Cloudflare Mesh.
+- The mouse cursor shows what is under it on the phone and changes while dragging.
+- LanRemote points out battery settings that would make the phone unreachable while its screen is off.
+- The password is never sent over the network. Signing in also verifies the encryption keys of the video.
+- The phone's screen goes straight into its H.264 encoder and out through TailRTC, the same low-delay transport the desktop hosts use. A phone that cannot encode fast enough drops old frames and lowers the picture size instead of falling behind.
+- LanRemote for Windows has a **Devices** page. Add phones and computers and control them from the app. A phone opens as a phone on the desktop, with its screen and frame and no window around it.
+- The phone's sound plays on the computer. Choose only there, on both, or only on the phone. Needs direct control and Android 12 or later.
+- **Keep the phone awake** keeps the screen on while a computer is connected, and can be turned off.
+- LanRemote for Android controls other Android phones the way it controls PCs. The other phone fills the screen, turns with it and gets the Back button.
+
 ## v3.3.0
 
 - Leave LAN or Mesh ports blank to follow the default in Settings. Explicit ports remain fixed.

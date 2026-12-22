@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">LanRemote Test</string>
+    <string name="gesture_name">LanRemote Test touch control</string>
+</resources>

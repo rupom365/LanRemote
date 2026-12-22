@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('x64','x86')][string]$Architecture='x64',
-    [string]$Version='3.3.0',
+    [string]$Version='3.4.0',
     [string]$Cache=(Join-Path $env:LOCALAPPDATA 'LanRemoteBuild'),
     [string]$OutputDir=(Join-Path (Split-Path $PSScriptRoot -Parent) 'dist'),
     [string]$SignThumbprint=$env:SIGN_THUMBPRINT,
@@ -173,7 +173,8 @@ else:
         if bad is not None:
             raise RuntimeError(f"ZIP integrity check failed on {bad}")
 '@
-        & $pythonExe @pythonArgs -c $zipScript $bundle $zipPath
+        # Through standard input, because Windows PowerShell 5.1 drops the quotes of a -c argument.
+        $zipScript | & $pythonExe @pythonArgs - $bundle $zipPath
         if ($LASTEXITCODE -ne 0) { throw "Failed to create ZIP archive at $zipPath" }
     } else {
         Compress-Archive -Path $bundle -DestinationPath $zipPath -CompressionLevel Optimal
@@ -257,7 +258,7 @@ with open(dst_path, "wb") as f:
     f.write(header)
     f.write(comp)
 '@
-        & $pythonExe @pythonArgs -c $lzmaScript $bundle $lzmaPath
+        $lzmaScript | & $pythonExe @pythonArgs - $bundle $lzmaPath
         if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $lzmaPath)) {
             throw "Failed to build and compress solid tar payload with BCJ x86 + LZMA1"
         }
