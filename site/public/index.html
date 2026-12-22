@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#b7e5ff">
 <title>LanRemote — Remote desktop over your own network</title>
-<meta name="description" content="Control a Windows, Mac or Linux computer from your phone or browser. Connect over local Wi-Fi or pair through Cloudflare Mesh.">
+<meta name="description" content="Control a Windows, Mac or Linux computer, or an Android phone, from a phone, a browser or another computer. Connect over local Wi-Fi or through Cloudflare Mesh.">
 <link rel="canonical" href="https://lanremote.rupom.dev/">
 <meta property="og:url" content="https://lanremote.rupom.dev/">
 <meta property="og:title" content="LanRemote — Your desktop, within reach.">
@@ -28,14 +28,14 @@
 </svg>
 <div class="sky" id="top">
 <header class="wrap"><a class="brand" href="#top"><img src="/mark.svg" width="40" height="40" alt="">LanRemote</a>
-<nav id="nav"><a href="#setup">How it works</a><a href="#downloads">Downloads</a><a href="/guide">Guides</a><a href="#faq">FAQ</a></nav>
+<nav id="nav"><a href="#setup">How it works</a><a href="#phone">Phones</a><a href="#downloads">Downloads</a><a href="/guide">Guides</a><a href="#faq">FAQ</a></nav>
 <a class="github" href="https://github.com/rupom365/LanRemote"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
 <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button></header>
 <svg class="birds" viewBox="0 0 84 40" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true"><path id="bird" d="M0 0h6v2h4v3h2V2h4V0h6v2h-5v2h-3v3h-4v-1H8V4H5V2H0z"/><use href="#bird" transform="translate(34 21) scale(.78)"/><use href="#bird" transform="translate(63 6) scale(.58)"/></svg>
 <main class="wrap intro">
 <a class="version" href="https://github.com/rupom365/LanRemote/releases/latest"><i></i> <b>Stable</b> <span>Release notes</span> ↗</a>
 <h1>Your desktop,<br>within reach.</h1>
-<p>Control your computer from a phone or browser over Wi-Fi or Cloudflare Mesh.</p>
+<p>Control your computer or Android phone from a phone, browser or another computer, over Wi-Fi or Cloudflare Mesh.</p>
 <div class="actions"><a class="primary" id="recommended" href="#downloads"><svg><use href="#download"/></svg><span>Choose a download</span></a>
 <a href="#downloads" class="other">All platforms <span>↓</span></a></div>
 <small id="hint">Windows · macOS · Linux · Android</small>
@@ -54,6 +54,15 @@
 <div class="guide-links"><a href="/guide">User guide →</a><a href="/mesh">Cloudflare Mesh →</a><a href="/security">Privacy &amp; security →</a></div></div>
 <figure><img loading="lazy" class="desk" width="984" height="681" src="/dashboard.png" alt="LanRemote Windows dashboard showing an example Wi-Fi address, QR code and host controls"><img loading="lazy" class="phone" src="/phone.png" alt="Android Computers screen with Add computer"></figure>
 </section>
+<section id="phone" class="wrap section setup phone-host">
+<div><div class="eyebrow">New in 3.4</div><h2>Your phone, on your desktop.</h2>
+<p>Turn on <strong>Control this phone</strong> in LanRemote for Android and set a password once. Then use the phone from any browser, from another phone, or from LanRemote for Windows, where it opens as the phone itself: its screen, its frame and its keys.</p>
+<ul class="points"><li><h3>No screen casting</h3><p>Direct control uses Android’s debugging permissions. It works on the lock screen, and the phone’s display can stay dark while you use it.</p></li>
+<li><h3>Sound where you want it</h3><p>Play the phone’s sound only on the computer, as with headphones, on both, or only on the phone.</p></li>
+<li><h3>Stays reachable</h3><p>Keep the phone awake while a computer is connected. HTTPS and Cloudflare Mesh are optional, as for computers.</p></li></ul>
+<div class="guide-links"><a href="/guide#phone">Set up your phone →</a></div></div>
+<figure><img loading="lazy" class="bare" width="400" height="880" src="/phone-window.webp" alt="An Android phone in its own window on a Windows desktop, with Back, Home, Recent, sound, pin, minimize and close above it"></figure>
+</section>
 <section class="downloads" id="downloads"><div class="wrap section">
 <div class="eyebrow">Downloads · Latest stable</div><h2>Pick your platform.</h2>
 <p id="release-info">Download directly from the public GitHub release. No account required.</p>
@@ -64,9 +73,10 @@
 <section id="faq" class="wrap section faq"><div><div class="eyebrow">FAQ</div><h2>Good to know.</h2></div>
 <div>
 <details><summary>Do I need a VPN?</summary><p>On the same trusted local network, you can connect directly. For access away from home, use Cloudflare One on both devices, enable Mesh on your host and choose password sign-in or device pairing. <a class="inline" href="/mesh">Mesh setup →</a></p></details>
+<details><summary>Can I control my Android phone?</summary><p>Yes, from version 3.4. Install the Android app, open <strong>Control this phone</strong>, set a password and turn hosting on. For control without screen casting, run the setup script once with the phone connected by USB. <a class="inline" href="/guide#phone">Phone guide →</a></p></details>
 <details><summary>Can I connect from an iPhone or iPad?</summary><p>Use the computer’s address in your browser. There’s no native iOS app. Browser support and touch controls can vary by device.</p></details>
 <details><summary>How do I keep my computer private?</summary><p>Use a unique password on a trusted network. Enable HTTPS for encrypted sign-in. Never forward port 7575 to the internet. Turn off sharing when you’re finished and revoke devices you no longer use. <a class="inline" href="/security">Security guide →</a></p></details>
-<details><summary>How do I update LanRemote?</summary><p>From version 3.1, use About → Check for updates. On Android, open Settings on the Computers screen first. Ignore pauses a release for seven days. For older versions, install the latest package above.</p></details>
+<details><summary>How do I update LanRemote?</summary><p>From version 3.1, use About → Check for updates. On Android, open Settings on the Devices screen first. Ignore pauses a release for seven days. For older versions, install the latest package above.</p></details>
 </div></section>
 <footer><div class="wrap"><a class="brand" href="#top"><img src="/mark.svg" alt="" width="32" height="32">LanRemote</a><a href="/security">Privacy &amp; security</a><span>Built by <a href="https://github.com/rupom365">Rupom</a> · Based on <a href="https://github.com/LewisOrton/tailremote">TailRemote</a></span><a href="https://github.com/rupom365/LanRemote/blob/main/LICENSE">AGPL-3.0 ↗</a></div></footer>
 </body></html>

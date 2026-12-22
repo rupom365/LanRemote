@@ -66,6 +66,9 @@ select{padding:0 12px;background:white;border:1px solid #bccfe5;width:235px;max-
 .get{padding:0 17px;gap:8px}.get svg{width:18px}
 .pkg:last-child{border-bottom:1px solid #cfdeef;margin-bottom:20px}
 .inline{color:var(--blue);font-weight:700;font-size:14px}.inline:hover{text-decoration:underline}
+.phone-host figure{padding:0;text-align:center}.bare{width:min(330px,100%);margin:auto;box-shadow:none;filter:drop-shadow(0 18px 24px #0f305033)}
+.phone-host h2+p{margin-top:20px;font-size:16px;line-height:1.7}
+.points{list-style:none;padding:0;margin:26px 0 20px;display:grid;gap:18px}.points h3{font-size:16px}
 .faq{align-items:start}.faq details{border-bottom:1px solid var(--rule);padding:22px 0}
 .faq details:first-child{padding-top:0}
 summary{list-style:none;cursor:pointer;font-weight:700;font-size:18px;display:flex;justify-content:space-between;gap:15px}

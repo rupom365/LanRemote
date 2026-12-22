@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Using LanRemote · LanRemote</title>
-<meta name="description" content="Start with a computer and a second device on the same trusted network. You can use a phone, tablet or another computer as the viewer.">
+<meta name="description" content="Start with a computer or Android phone and a second device on the same trusted network. You can use a phone, tablet or another computer as the viewer.">
 <link rel="canonical" href="https://lanremote.rupom.dev/guide">
 <link rel="icon" href="/mark.svg">
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/guide.css">
@@ -17,12 +17,13 @@
 <a class="github" href="https://github.com/rupom365/LanRemote"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
 <button id="menu" aria-controls="nav" aria-expanded="false" aria-label="Menu"><span></span><span></span></button></header>
 <div class="wrap"><div class="eyebrow">LanRemote / Guides</div>
-<h1>Using LanRemote</h1><p>Start with a computer and a second device on the same trusted network. You can use a phone, tablet or another computer as the viewer.</p></div></div>
+<h1>Using LanRemote</h1><p>Start with a computer or Android phone and a second device on the same trusted network. You can use a phone, tablet or another computer as the viewer.</p></div></div>
 <div class="tabs"><div class="wrap" role="navigation" aria-label="Guides"><a href="/guide" aria-current="page">User guide</a><a href="/mesh">Cloudflare Mesh</a><a href="/security">Privacy & security</a></div></div>
 <main class="wrap reading">
 <aside><div class="eyebrow">On this page</div><a href="#choose">Choose a connection</a>
 <a href="#host">Set up the computer</a>
 <a href="#viewer">Connect the viewer</a>
+<a href="#phone">Control an Android phone</a>
 <a href="#pair">Trust a personal device</a>
 <a href="#controls">Touch, typing and audio</a>
 <a href="#finish">Disconnect or stop sharing</a>
@@ -30,7 +31,7 @@
 <a href="#help">If it won’t connect</a><a href="/#downloads">Downloads ↓</a></aside>
 <article>
 <section id="choose"><h2>Choose a connection</h2>
-<p>The <strong>host</strong> is the computer you want to control. The <strong>viewer</strong> is the device in your hand. Install LanRemote on the host. On the viewer, use a browser or the Android app.</p>
+<p>The <strong>host</strong> is the computer or Android phone you want to control. The <strong>viewer</strong> is the device in your hand. Install LanRemote on the host. On the viewer, use a browser, the Android app or LanRemote for Windows.</p>
 <p>On the same home network, you can connect without an account or VPN. For mobile data or another network, follow the <a href="/mesh">Cloudflare Mesh guide</a>.</p>
 <p class="warning">Use a trusted network. Local sign-in defaults to HTTP. <a href="/security#https">Enable HTTPS</a> to protect it. Keep the host behind your firewall and never forward its port to the internet.</p></section>
 <section id="host"><h2>Set up the computer</h2>
@@ -45,8 +46,19 @@
 <p class="note">Mac and Linux share one address, one display and one viewer at a time. Keep the app open. Stop and restart sharing to change permissions. The LAN password lasts for that sharing session.</p></section>
 <section id="viewer"><h2>Connect the viewer</h2>
 <h3>From a browser</h3><p>On the second device, enter the full address from the host in the browser address bar, including <code>https://</code> or <code>http://</code> and the port. For example, <code>http://192.168.1.42:7575</code>. On Windows you can also scan the live dashboard QR code. Enter the LanRemote password. The website you’re reading does not connect to your computer.</p>
-<h3>From Android</h3><p>Install the signed universal APK on Android 8 or later. Open <strong>Computers</strong> and select a discovered Windows PC or tap <strong>Add computer</strong> and enter the host address manually. Use the manual option for Mac or Linux. Choose <strong>Connect</strong> and sign in with the host password.</p>
+<h3>From Android</h3><p>Install the signed universal APK on Android 8 or later. Open <strong>Devices</strong> and select a discovered Windows PC or phone, or tap <strong>Add device</strong> and enter the host address manually. Use the manual option for Mac or Linux. Choose <strong>Connect</strong> and sign in with the host password. Another phone fills the screen and turns with it, and Android’s Back goes to that phone.</p>
+<h3>From LanRemote for Windows</h3><p>Open <strong>Devices</strong> and choose a phone or computer under <strong>Nearby</strong>, or choose <strong>Add device</strong> and enter its address. Each device opens in its own window. A computer opens in an ordinary window. To keep it above other windows, right-click its title bar and choose <strong>Keep on top</strong>.</p>
 <h3>From another Mac or Linux PC</h3><p>Select <strong>Connect to a computer</strong>, enter the host’s address and choose <strong>Open viewer</strong>. Sign in in your default browser.</p></section>
+<section id="phone"><h2>Control an Android phone</h2>
+<p>LanRemote 3.4 and later can host the phone it runs on. You set it up once, and there is no pairing each time.</p>
+<ol><li>Install the Android app on the phone you want to control. Open <strong>Control this phone</strong>, set a password of at least eight characters that you use nowhere else, and turn hosting on.</li>
+<li>Open the address the phone shows, for example <code>http://192.168.1.23:7575</code>, in a browser on the same network. LanRemote for Windows and other Android phones list it under <strong>Nearby</strong>.</li>
+<li>Enter the password. <strong>Stay signed in</strong> connects with one click, or by itself, next time.</li></ol>
+<h3>Direct control</h3><p>By default Android treats the connection as screen casting. It asks for consent, shows a casting icon and stops when the phone locks. Direct control avoids all of that. It works on the lock screen, and you can turn the phone’s display off while you work. Turn on <strong>USB debugging</strong> in Developer options, connect the phone by USB, and run <a href="https://github.com/rupom365/LanRemote/blob/main/android/phone-setup.ps1">phone-setup.ps1</a> once. On Android 11 and later it then starts by itself after a restart.</p>
+<h3>The phone window on Windows</h3><p>A phone opens as the phone itself: its screen, its frame and its keys. The two keys on the left of the frame save a screenshot and show or hide a strip with Back, Home, Recent, the menu, sound, a pin that keeps the phone above other windows, minimize and close. Drag the frame to move the phone and a corner to resize it. Click the picture to tap, drag to swipe, and type on your keyboard.</p>
+<h3>Sound</h3><p>With direct control on Android 12 and later, choose where the phone’s sound plays with the sound button or under <strong>Sound</strong> in the menu: only on this computer, so the phone stays silent as with headphones; on both (Android 13 and later); or only on the phone. Apps that forbid recording play only on the phone.</p>
+<h3>Keep it reachable</h3><p><strong>Keep the phone awake</strong> under <strong>Control this phone</strong> keeps the screen on while a computer is connected. Some phones pause apps when the screen goes off. The app points this out. On Xiaomi, Redmi and POCO phones set the battery option to <strong>No restrictions</strong> and turn on <strong>Autostart</strong>. HTTPS and Cloudflare Mesh work as for computers.</p>
+<p class="note">One computer can use the phone at a time. Apps that block screenshots, such as banking apps, appear black. File transfer is not included.</p></section>
 <section id="pair"><h2>Trust a personal device</h2>
 <p>Pairing is optional on the LAN. It lets an approved viewer reconnect without typing the password. Avoid pairing shared devices.</p>
 <ol><li>Sign out on the viewer and disconnect active sessions. On Windows keep password protection on and choose <strong>Security → Trusted devices → Add device</strong>. On Mac or Linux choose <strong>Pair device</strong> while sharing.</li>
@@ -59,12 +71,12 @@
 <details><summary>Move the pointer and find hidden controls</summary><p>Use the mouse button to switch between direct touch and trackpad mode. On Android tap the middle of the top edge in portrait or the right edge in landscape. Unpin the toolbar to let it hide. On Wayland, use trackpad mode and check the pointer before clicking.</p></details>
 <details><summary>Type or send a shortcut</summary><p>When a Windows host detects an editable field, tapping it can open the phone keyboard. Some custom controls don’t report focus. Use the keyboard icon for PC shortcut keys such as Ctrl, Alt and Esc. View-only sessions block input.</p></details>
 <details><summary>Use default ports and wake a PC</summary><p>On Android, leave the LAN or Mesh port blank to use <strong>Settings → Default port</strong>. To show the power button beside the PC’s menu, open <strong>More → Edit</strong> and save a Wake IP. Use the PC or broadcast address, and enter its adapter MAC or connect locally once to learn it. The wake port defaults to UDP 9. Clear the Wake IP to hide the button. The PC and network must support Wake-on-LAN.</p></details>
-<details><summary>Rotate the screen</summary><p>On Android, open the sliders on Computers. Select <strong>Auto-rotate in LanRemote</strong> or <strong>Lock when connected</strong>, then Save. In a session tap the edge padlock to lock or unlock the current angle.</p></details>
+<details><summary>Rotate the screen</summary><p>On Android, open the sliders on Devices. Select <strong>Auto-rotate in LanRemote</strong> or <strong>Lock when connected</strong>, then Save. In a session tap the edge padlock to lock or unlock the current angle.</p></details>
 <details><summary>Hear the computer</summary><p>Tap the speaker and check the viewer’s media volume. Play sound through the host’s default output. On Windows Mesh enable <strong>PC sound</strong> before connecting. On Mac or Linux enable computer audio before starting the share.</p></details></section>
 <section id="finish"><h2>Disconnect or stop sharing</h2>
 <p>Sign out in the viewer when finished. On Windows, disconnect individual viewers on the Dashboard or turn off <strong>Remote access</strong> to stop hosting. Closing the window leaves the tray host running. On Mac and Linux select <strong>Stop sharing</strong>.</p><p>Signing out preserves trusted devices. <a href="/security#lost">Revoke an approval</a> if you no longer control the device.</p></section>
 <section id="updates"><h2>Update LanRemote</h2>
-<p>Install 3.1 or later once to enable in-app updates. Open <strong>About → Check for updates</strong>. On Android, open the sliders on Computers, then About LanRemote. The desktop panel and Android Computers screen check GitHub daily when idle. Ignore pauses reminders for that version for seven days. Manual checks still work.</p>
+<p>Install 3.1 or later once to enable in-app updates. Open <strong>About → Check for updates</strong>. On Android, open the sliders on Devices, then About LanRemote. The desktop panel and Android Devices screen check GitHub daily when idle. Ignore pauses reminders for that version for seven days. Manual checks still work.</p>
 <p>Choose Download to verify the package. End remote sessions before installing. On Windows, open setup or extract the portable ZIP separately. Android checks the APK signer before opening the system installer. If Android asks for installation permission, allow only the app you trust. On Mac or Linux, quit LanRemote and use the downloaded package to replace it.</p></section>
 <section id="help"><h2>If it won’t connect</h2>
 <p>Check that the host is awake, sharing is on and both devices are on the same trusted network. Guest Wi-Fi can isolate devices. Try the current IP and port manually. Check the firewall’s app rule without disabling the firewall.</p><p>If the login page works but the screen stays blank, check that the host has screen capture permission and that WebRTC traffic can pass over UDP. For remote connections see <a href="/mesh#fix">Mesh troubleshooting</a>.</p></section>
