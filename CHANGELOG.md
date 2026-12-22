@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.5.0 (2026-12-22)
 
 - Every host has separate switches for the local network and Cloudflare Mesh: Windows, Android, macOS and Linux. The local network is on by default. A route that is off is closed: nothing listens at its addresses, no discovery answers there, and its sessions end at once. Both off means nobody can connect.
 - macOS and Linux can share on the local network and Mesh at the same time, and switch either while sharing.

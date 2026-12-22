@@ -15,8 +15,8 @@ android {
         applicationId = "dev.rupom.lanremote"
         minSdk = 26
         targetSdk = 36
-        versionCode = 15
-        versionName = "3.4.0"
+        versionCode = 16
+        versionName = "3.5.0"
     }
 
     // Phone hosting uses the same native transport as the desktop hosts.

@@ -176,11 +176,11 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           repo="repos/$GITHUB_REPOSITORY"
           notes=$(cat <<EOF
-          **Control your Android phone from a computer.** Set a password once under **Control this phone** and use the phone from a browser, from LanRemote for Windows or from another Android phone. Direct control needs no screen casting and works on the lock screen, the phone's sound can play on the computer, and HTTPS and Cloudflare Mesh are optional.
+          **Separate switches for the local network and Cloudflare Mesh** in every host: Windows, Android, macOS and Linux. The local network is on by default. A route that is off is closed: nothing listens at its addresses, no discovery answers there, and its sessions end at once. Both off means nobody can connect. On Windows find them under **Network** and **Cloudflare Mesh**, on Android under **Control this phone**, and on Mac and Linux next to the addresses before **Start sharing**.
 
-          **Windows** has a new **Devices** page. Add phones and computers and control them from the app. A phone opens as a phone on the desktop, with its frame, side keys and a pin that keeps it on top. **Android** controls other phones the way it controls PCs.
+          Mac and Linux can now share on the local network and Mesh at the same time and switch either while sharing. Mesh password sign-in there is a separate choice, off by default.
 
-          Install the new APK on every phone you want to control, and run the setup script once for direct control. See the README for details.
+          Tapping a text field on a controlled phone now opens your keyboard, as it does for a PC.
 
           ## Choose your download
 
