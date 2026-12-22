@@ -366,7 +366,7 @@ internal object Pilot {
 
         private fun buffer() = maxOf(AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT), RATE / 10 * 4)
 
-        @SuppressLint("MissingPermission") // the shell may capture the phone's output
+        @SuppressLint("MissingPermission", "WrongConstant") // the shell may capture the phone's output, a system source
         private fun submix(): AudioRecord {
             check(Build.VERSION.SDK_INT >= 30) { "Android 11 or later" }
             val builder = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX).setAudioFormat(format)
