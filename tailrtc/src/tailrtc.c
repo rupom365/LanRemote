@@ -12,6 +12,10 @@
 #include <fcntl.h>
 #include <sys/time.h>
 #endif
+#if defined(__ANDROID__)
+#include <android/multinetwork.h>
+#include <errno.h>
+#endif
 
 #if defined(_WIN32)
 static tailrtc_once_t g_wsa_once = TAILRTC_ONCE_INIT;
@@ -747,6 +751,25 @@ void tailrtc_get_stats(tailrtc_t *rtc, tailrtc_stats_t *out)
            sizeof(out->negotiated_fmtp));
     tailrtc_mutex_unlock(&rtc->stats_lock);
 }
+
+#if defined(__ANDROID__)
+int tailrtc_use_network(tailrtc_t *rtc, uint64_t network)
+{
+    if (!rtc || rtc->has_offer) {
+        return -1;
+    }
+    /* A VPN that forbids bypass refuses this. Normal routing still reaches the LAN if the VPN leaves it out. */
+    if (android_setsocknetwork((net_handle_t)network, rtc->sock) != 0 && errno != EPERM) {
+        return -1;
+    }
+    int af41 = 0x88; /* Wi-Fi maps this class to the WMM video queue. Best effort. */
+    (void)setsockopt(rtc->sock, IPPROTO_IP, IP_TOS, &af41, sizeof(af41));
+    if (rtc->is_dual_stack) {
+        (void)setsockopt(rtc->sock, IPPROTO_IPV6, IPV6_TCLASS, &af41, sizeof(af41));
+    }
+    return 0;
+}
+#endif
 
 uint16_t tailrtc_local_port(const tailrtc_t *rtc)
 {

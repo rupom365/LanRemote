@@ -98,7 +98,14 @@ int tailrtc_linux_random(void *ctx, unsigned char *buf, size_t len)
     }
     size_t off = 0u;
     while (off < len) {
+#if defined(__ANDROID__)
+        /* Bionic exposes getrandom() from API 28. arc4random_buf() exists on every
+         * supported release, is kernel seeded and cannot fail. */
+        arc4random_buf(buf + off, len - off);
+        ssize_t n = (ssize_t)(len - off);
+#else
         ssize_t n = getrandom(buf + off, len - off, 0);
+#endif
         if (n > 0) {
             off += (size_t)n;
             continue;

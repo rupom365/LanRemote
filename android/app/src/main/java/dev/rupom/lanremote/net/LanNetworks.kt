@@ -69,6 +69,15 @@ object LanNetworks {
         evaluate(manager)
     }
 
+    /** Runs [create] while this process is not bound to a network, for sockets that serve all of them. */
+    @Synchronized
+    fun <T> unbound(context: Context, create: () -> T): T {
+        val manager = context.applicationContext.getSystemService(ConnectivityManager::class.java)
+        val bound = manager?.boundNetworkForProcess ?: return create()
+        manager.bindProcessToNetwork(null)
+        try { return create() } finally { manager.bindProcessToNetwork(bound) }
+    }
+
     @Synchronized
     private fun evaluate(manager: ConnectivityManager) {
         try {
@@ -89,7 +98,7 @@ object LanNetworks {
     }
 
     @Suppress("DEPRECATION") // allNetworks: a snapshot is all that is needed here.
-    private fun lanNetworks(manager: ConnectivityManager): List<Network> =
+    internal fun lanNetworks(manager: ConnectivityManager): List<Network> =
         manager.allNetworks.filter { network ->
             val caps = manager.getNetworkCapabilities(network) ?: return@filter false
             !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && (

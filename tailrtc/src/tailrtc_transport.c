@@ -11,6 +11,8 @@
 
 #if defined(__APPLE__)
 #include <pthread/qos.h>
+#elif defined(__ANDROID__)
+#include <sys/resource.h>
 #endif
 
 static int is_tailscale_ipv4_be(uint32_t addr_be)
@@ -369,6 +371,8 @@ static void *io_thread_main(void *arg)
     tailrtc_t *rtc = (tailrtc_t *)arg;
 #if defined(__APPLE__)
     (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#elif defined(__ANDROID__)
+    (void)setpriority(PRIO_PROCESS, 0, -10); /* this thread only, matches URGENT_DISPLAY - 2 */
 #endif
     tailrtc_mutex_lock(&rtc->send_lock);
     tailrtc_mutex_unlock(&rtc->send_lock);

@@ -39,7 +39,7 @@
     <string name="discovered_password_required">Password required</string>
     <string name="discovered_no_password">No password</string>
     <string name="hint_scanning">Looking for computers on this network…</string>
-    <string name="hint_none_found">No other PCs found. Use the same Wi-Fi and enable discovery on the PC.</string>
+    <string name="hint_none_found">No other devices found. Use the same Wi-Fi. On a PC, enable discovery. On a phone, turn on Control this phone.</string>
     <string name="empty_title">Add your first computer</string>
     <string name="empty_body">Control your Windows PC from this device over your local network. No account, no cloud.</string>
     <string name="empty_step_1">Install LanRemote on your PC and keep it running.</string>
@@ -56,8 +56,8 @@
     <string name="snack_wake_failed">Couldn’t send the wake signal. Check the network connection.</string>
 
     <!-- Add / edit computer -->
-    <string name="sheet_add_title">Add computer</string>
-    <string name="sheet_edit_title">Edit computer</string>
+    <string name="sheet_add_title">Add device</string>
+    <string name="sheet_edit_title">Edit device</string>
     <string name="sheet_subtitle">Enter the address shown in LanRemote on your PC.</string>
     <string name="field_address">Address</string>
     <string name="helper_address">IP address or hostname, e.g. 192.168.1.10</string>
@@ -122,8 +122,8 @@
     <string name="section_connection">Connection</string>
     <string name="setting_keep_screen_on">Keep screen on</string>
     <string name="setting_keep_screen_on_desc">Stop the display from sleeping while you’re connected.</string>
-    <string name="setting_auto_discover">Find computers automatically</string>
-    <string name="setting_auto_discover_desc">Look for LanRemote PCs on this network when the app opens.</string>
+    <string name="setting_auto_discover">Find devices automatically</string>
+    <string name="setting_auto_discover_desc">Look for LanRemote PCs and phones on this network when the app opens.</string>
     <string name="section_about">About</string>
     <string name="about_version">Version</string>
     <string name="about_version_value">%1$s (build %2$d)</string>
@@ -141,4 +141,6 @@
     <string name="orientation_controls">Screen orientation</string>
     <string name="rotate_hint">Rotate even when system rotation is off.</string>
     <string name="lock_hint">Keep the starting angle for each session.</string>
+    <string name="gesture_name">LanRemote touch control</string>
+    <string name="gesture_description">Allow a signed-in viewer to tap, swipe, type and use navigation buttons on this phone while hosting is on. This service does not read screen text or window contents. You can turn it off at any time.</string>
 </resources>

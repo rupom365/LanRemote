@@ -10,6 +10,7 @@
 #include <winhttp.h>
 #include <wrl/client.h>
 #include "AppInfo.h"
+#include "Devices.h"
 #include "DirectNetwork.h"
 #include "HostPrefs.h"
 #include "I18n.h"
@@ -63,8 +64,8 @@ struct Model {
     std::vector<Screen> screens;
 };
 
-enum class Page { Dashboard, Security, Mesh, Network, Display, General, About };
-enum class Modal { None, Password, Port, Confirm };
+enum class Page { Dashboard, Devices, Security, Mesh, Network, Display, General, About };
+enum class Modal { None, Password, Port, AddDevice, Device, Confirm };
 
 struct Hit { D2D1_RECT_F r; std::wstring key; Action act; };
 struct Anim { std::wstring key; float value; float target; };
@@ -481,7 +482,8 @@ void closeModal() {
     redraw();
 }
 HWND makeEdit(DWORD style, int limit) {
-    HWND h = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | style, 0, 0, 10, 10, wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    // Wide until it is placed. In a narrow field a long text would stay scrolled to its end.
+    HWND h = CreateWindowExW(0, L"EDIT", L"", WS_CHILD | ES_AUTOHSCROLL | style, 0, 0, 1000, 22, wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
     SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(editFont), TRUE);
     SendMessageW(h, EM_SETLIMITTEXT, limit, 0);
     return h;
@@ -493,6 +495,154 @@ void openPassword() {
     edit2 = makeEdit(ES_PASSWORD, int(kMaxPasswordLength));
     SetFocus(edit1);
     redraw();
+}
+// ---------------------------------------------------------------- the devices this PC controls
+void confirm(std::wstring title, std::wstring body, std::wstring label, bool danger, Action act);
+struct Remote { devices::Device device; devices::Hello seen; bool checked = false, checking = false, opening = false, trusting = false; };
+std::vector<Remote> remotes;
+std::vector<devices::Device> nearby;
+bool devicesLoaded = false, searching = false, searched = false;
+ULONGLONG lastSearch = 0, lastCheck = 0;
+std::string managed; // address of the device whose dialog is open
+
+Remote* remote(const std::string& address) {
+    for (auto& r : remotes) if (r.device.address == address) return &r;
+    return nullptr;
+}
+void saveDevices() {
+    std::vector<devices::Device> list;
+    for (const auto& r : remotes) list.push_back(r.device);
+    if (!devices::save(list)) toast(L"Could not save your devices.", true);
+}
+void noteSeen(Remote* r, devices::Hello seen) {
+    // A check that began before the device proved itself over HTTPS may still arrive.
+    if (seen.state == devices::Hello::Online && !seen.https && r->device.https) seen.state = devices::Hello::Downgraded;
+    r->checked = true; r->seen = seen;
+    // An untrusted device cannot prove what it is. Whether it says it is a phone only decides if Trust is offered.
+    if (seen.state == devices::Hello::Untrusted && seen.phone && !r->device.phone) { r->device.phone = true; saveDevices(); }
+    if (seen.state == devices::Hello::Online && (r->device.phone != seen.phone || r->device.https != seen.https || (!r->device.renamed && !seen.name.empty() && r->device.name != seen.name))) {
+        r->device.phone = seen.phone;
+        r->device.https = seen.https;
+        if (!r->device.renamed && !seen.name.empty()) r->device.name = seen.name;
+        saveDevices();
+    }
+    redraw();
+}
+void checkDevice(const std::string& address) {
+    auto* r = remote(address);
+    if (!r || r->checking) return;
+    r->checking = true;
+    background([address, https = r->device.https] {
+        auto seen = devices::probe(address, https);
+        post([address, seen] {
+            auto* r = remote(address);
+            if (!r) return;
+            r->checking = false;
+            noteSeen(r, seen);
+        });
+    });
+}
+void searchDevices() {
+    if (searching) return;
+    searching = true; lastSearch = GetTickCount64();
+    background([] {
+        auto found = devices::discover();
+        post([found = std::move(found)] { nearby = found; searching = false; searched = true; redraw(); });
+    });
+    redraw();
+}
+// While the page is open, keep it current.
+void watchDevices(bool now = false) {
+    if (page != Page::Devices || IsIconic(wnd)) return;
+    if (!devicesLoaded) {
+        devicesLoaded = true;
+        for (auto& d : devices::load()) remotes.push_back({std::move(d)});
+    }
+    const auto t = GetTickCount64();
+    if (now || t - lastCheck > 6000) { lastCheck = t; for (size_t i = 0; i < remotes.size(); ++i) checkDevice(remotes[i].device.address); }
+    if (now || t - lastSearch > 20000) searchDevices();
+}
+void openRemote(const std::string& address) {
+    auto* r = remote(address);
+    if (!r || r->opening) return;
+    if (r->checked && r->seen.state == devices::Hello::Online) { devices::open(address, r->device.phone, r->seen.https); return; }
+    // The window needs to know the protocol, so ask the device first.
+    r->opening = true;
+    background([address, https = r->device.https] {
+        auto seen = devices::probe(address, https);
+        post([address, seen] {
+            auto* r = remote(address);
+            if (!r) return;
+            r->opening = false;
+            noteSeen(r, seen);
+            if (r->seen.state == devices::Hello::Downgraded) {
+                if (modal != Modal::None || page != Page::Devices) return;
+                confirm(L"Continue without HTTPS?", i18n::toWide(r->device.name) + L" used HTTPS before and now answers without it. If nobody turned HTTPS off there, "
+                        L"another device may be pretending to be it and could read what you enter.", L"Continue", true, [address] {
+                            if (auto* r = remote(address)) { r->device.https = false; saveDevices(); r->checked = false; openRemote(address); }
+                        });
+            } else if (seen.state != devices::Hello::Untrusted || !r->device.phone) devices::open(address, r->device.phone, r->device.https || seen.https);
+            // An untrusted phone's row now offers Trust.
+        });
+    });
+    redraw();
+}
+void addRemote(devices::Device d, bool open) {
+    if (!remote(d.address)) { remotes.push_back({d}); saveDevices(); }
+    if (open) openRemote(d.address); else checkDevice(d.address);
+    redraw();
+}
+void trustRemote(const std::string& address) {
+    auto* waiting = remote(address);
+    if (!waiting || waiting->trusting) return;
+    waiting->trusting = true;
+    redraw();
+    background([address] {
+        auto authority = devices::fetchAuthority(address);
+        post([address, authority] {
+            auto* r = remote(address);
+            if (!r) return;
+            r->trusting = false;
+            redraw();
+            if (authority.der.empty()) { toast(L"The phone did not send a usable certificate.", true); return; }
+            if (modal != Modal::None || page != Page::Devices) return; // busy with something else by now
+            confirm(L"Trust " + i18n::toWide(r->device.name) + L"?",
+                    L"On the phone, open LanRemote, Control this phone, Encryption. Its fingerprint must be exactly:\n\n" + authority.fingerprint +
+                    L"\n\nIf it differs, somebody else is answering. Windows will ask once more. The certificate only works for private network addresses.",
+                    L"They match", false, [address, authority] {
+                        if (!devices::trust(authority)) { toast(L"The certificate was not added.", true); return; }
+                        addRemote({address}, true);
+                    });
+        });
+    });
+}
+void openAddDevice() {
+    closeModal();
+    modal = Modal::AddDevice;
+    edit1 = makeEdit(0, 64);
+    SetFocus(edit1);
+    redraw();
+}
+void manageRemote(const std::string& address) {
+    auto* r = remote(address);
+    if (!r) return;
+    closeModal();
+    modal = Modal::Device;
+    managed = address;
+    edit1 = makeEdit(0, 40);
+    SetWindowTextW(edit1, i18n::toWide(r->device.name).c_str());
+    SendMessageW(edit1, EM_SETMODIFY, FALSE, 0);
+    SendMessageW(edit1, EM_SETSEL, 0, -1);
+    edit2 = makeEdit(0, 64);
+    SetWindowTextW(edit2, i18n::toWide(address).c_str());
+    SetFocus(edit1);
+    redraw();
+}
+void removeRemote(const std::string& address) {
+    std::erase_if(remotes, [&](const auto& r) { return r.device.address == address; });
+    saveDevices();
+    background([address] { devices::forget(address); }); // its sign-in goes with it
+    toast(L"Device removed");
 }
 void openPort() {
     closeModal();
@@ -542,6 +692,34 @@ void submitModal() {
             postDirect(d, {}, done(L"Password saved"));
         }
         redraw();
+    } else if (modal == Modal::AddDevice) {
+        const auto address = devices::parseAddress(i18n::toUtf8(editText(edit1)));
+        if (address.empty()) { modalError = L"Enter an address on your network or in your Mesh, for example 192.168.1.23."; redraw(); return; }
+        closeModal();
+        if (remote(address)) { toast(L"This device is already in the list"); return; }
+        addRemote({address, address}, false);
+    } else if (modal == Modal::Device) {
+        auto name = i18n::toUtf8(editText(edit1));
+        const auto address = devices::parseAddress(i18n::toUtf8(editText(edit2)));
+        if (address.empty()) modalError = L"Enter an address on your network or in your Mesh, for example 192.168.1.23.";
+        else if (address != managed && remote(address)) modalError = L"Another device in the list has this address.";
+        if (!modalError.empty()) { redraw(); return; }
+        if (auto* r = remote(managed)) {
+            if (SendMessageW(edit1, EM_GETMODIFY, 0, 0)) {
+                // An empty name goes back to what the device calls itself.
+                r->device.renamed = name.find_first_not_of(' ') != std::string::npos;
+                r->device.name = r->device.renamed ? name : !r->seen.name.empty() ? r->seen.name : r->device.address;
+            }
+            if (address != managed) {
+                if (r->device.name == managed) r->device.name = address;
+                r->device.address = address;
+                r->seen = {}; r->checked = r->checking = r->opening = r->trusting = false;
+                background([old = managed] { devices::forget(old); });
+            }
+            saveDevices();
+        }
+        closeModal();
+        checkDevice(address);
     } else if (modal == Modal::Port) {
         const int port = _wtoi(editText(edit1).c_str());
         if (port == m.direct.port && m.direct.error.empty()) { closeModal(); return; }
@@ -585,6 +763,14 @@ void drawModal() {
         body = L"You'll type this on your phone, tablet or other computer to connect.";
         if (m.direct.passwordSet) body += L" Devices that are signed in now will be signed out.";
         ok = modalBusy ? L"Saving\u2026" : L"Save password";
+    } else if (modal == Modal::AddDevice) {
+        title = L"Add a device";
+        body = L"Enter the address that LanRemote shows on the phone or computer.";
+        ok = L"Add";
+    } else if (modal == Modal::Device) {
+        title = L"Edit device";
+        body = L"Leave the name empty to use the device's own.";
+        ok = L"Save";
     } else if (modal == Modal::Port) {
         title = L"Change port";
         body = L"The address you open on other devices ends with this number. Connected devices will need the new address.";
@@ -594,7 +780,8 @@ void drawModal() {
     const float errH = modalError.empty() ? 0 : para(modalError, 0, 0, inner, th.bad, sub, false) + 10;
     float h = pad + 26 + 8 + bodyH + 20 + errH + kBtnH + pad;
     if (modal == Modal::Password) h += 2 * 78 + 30;
-    if (modal == Modal::Port) h += 78;
+    if (modal == Modal::Device) h += 2 * 78;
+    if (modal == Modal::Port || modal == Modal::AddDevice) h += 78;
     const float x = std::floor((viewW - w) / 2), y = std::floor(std::max(16.0f, (viewH - h) / 2));
     fill(box(x - 1, y + 4, w + 2, h + 4), 16, 0x000000, .18f);
     fill(box(x, y, w, h), 14, th.card);
@@ -612,6 +799,12 @@ void drawModal() {
         text(L"Show password", x + pad + 28, cy - 3, 200, 20, th.ink, sub);
         hit(box(x + pad, cy - 6, 140, 26), L"m.show", [] { showPassword = !showPassword; applyPasswordChar(); redraw(); });
         cy += 30;
+    } else if (modal == Modal::AddDevice) {
+        field(L"IP address, with a port if it is not 7575", edit1, x + pad, cy, inner); cy += 78;
+    } else if (modal == Modal::Device) {
+        field(L"Name", edit1, x + pad, cy, inner); cy += 78;
+        field(L"IP address, with a port if it is not 7575", edit2, x + pad, cy, inner); cy += 78;
+        button(x + pad, cy + errH, L"Remove", L"m.remove", Btn::Danger, [] { const auto address = managed; closeModal(); removeRemote(address); });
     } else if (modal == Modal::Port) { field(L"Port (1024 \u2013 65535)", edit1, x + pad, cy, inner); cy += 78; }
     if (errH > 0) { para(modalError, x + pad, cy - 4, inner, th.bad, sub); cy += errH; }
     const float okW = buttonWidth(ok), cancelW = buttonWidth(ignoreUpdate ? L"Ignore" : L"Cancel");
@@ -821,6 +1014,10 @@ void pageDashboard() {
         });
     }
 
+    section(L"Control other devices");
+    rows({buttonRow(L"d.remotes", 0xE8EA, L"Phones and computers", L"Use your phone or another PC in a window on this one.",
+        L"Devices", Btn::Normal, [] { page = Page::Devices; scrollY = 0; watchDevices(true); redraw(); })});
+
     section(L"Connected devices");
     if (m.devices.empty()) {
         glyph(0xE8EA, cx, cy, 22, 60, th.muted, 17);
@@ -859,6 +1056,66 @@ std::wstring deviceCode(const std::string& id) {
     for (auto& c : code) if (c >= L'a' && c <= L'f') c -= 32;
     if (code.size() == 12) { code.insert(8, L" "); code.insert(4, L" "); }
     return code;
+}
+
+void deviceRow(const devices::Device& d, const std::wstring& status, UINT32 dot, bool saved, const wchar_t* label, Btn style, Action act) {
+    TextOpt name; name.size = 14.5f; name.weight = 600;
+    TextOpt detail; detail.size = 13;
+    constexpr float h = 72;
+    const auto key = i18n::toWide(d.address);
+    const float bw = buttonWidth(label), more = saved ? 44.0f : 0.0f, w = cw - 56 - bw - more - 16;
+    fill(box(cx, cy + 14, 44, 44), 11, th.tint);
+    glyph(d.phone ? 0xE8EA : 0xE977, cx, cy + 14, 44, 44, th.accent, 20);
+    text(i18n::toWide(d.name), cx + 58, cy + 15, w, 20, th.ink, name);
+    rt->FillEllipse({{cx + 62, cy + 48}, 4, 4}, ink(dot));
+    text(status, cx + 74, cy + 38, w - 16, 20, th.muted, detail);
+    button(cx + cw - bw - more, cy + 18, label, L"dev.open." + key, style, std::move(act));
+    if (saved) {
+        const auto r = box(cx + cw - 36, cy + 18, 36, kBtnH);
+        if (hot(L"dev.more." + key)) fill(r, 8, th.hover);
+        glyph(0xE712, r.left, r.top, 36, kBtnH, th.muted, 16);
+        hit(r, L"dev.more." + key, [address = d.address] { manageRemote(address); });
+    }
+    rt->FillRectangle(box(cx, cy + h - 1, cw, 1), ink(th.line));
+    cy += h;
+}
+void pageDevices() {
+    const float top = cy, bw = buttonWidth(L"Add device", 0xE710);
+    heading(L"Devices", L"Use your phones and other computers from this PC.");
+    button(cx + cw - bw, top + 2, L"Add device", L"dev.add", Btn::Normal, openAddDevice, true, 0xE710);
+    TextOpt hint; hint.size = 13.5f;
+    section(L"My devices");
+    if (remotes.empty()) { text(L"None yet. Add one that is nearby, or enter its address.", cx, cy, cw, 60, th.muted, hint); cy += 60; }
+    for (size_t i = 0; i < remotes.size(); ++i) {
+        const auto& r = remotes[i];
+        const auto address = r.device.address;
+        const auto plain = i18n::toWide(address.ends_with(":7575") ? address.substr(0, address.size() - 5) : address);
+        const bool online = r.seen.state == devices::Hello::Online, untrusted = r.seen.state == devices::Hello::Untrusted,
+                   downgraded = r.seen.state == devices::Hello::Downgraded;
+        auto status = plain + L"  \u00B7  " + (r.trusting ? L"Getting its certificate\u2026" : r.opening ? L"Connecting\u2026" : !r.checked ? L"Checking\u2026"
+            : online ? L"Online" : untrusted ? L"Needs your trust" : downgraded ? L"No longer uses HTTPS" : L"Offline");
+        if (r.checked && (online || untrusted) && r.seen.https) status += L"  \u00B7  HTTPS";
+        if (isMeshIP(address.substr(0, address.find(':')))) status += L"  \u00B7  Mesh";
+        // Only phones hand out their certificate. A computer's comes from its owner.
+        if (untrusted && r.device.phone) deviceRow(r.device, status, th.warn, true, L"Trust", Btn::Primary, [address] { trustRemote(address); });
+        else deviceRow(r.device, status, online ? th.good : untrusted || downgraded ? th.warn : th.off, true, L"Open", online ? Btn::Primary : Btn::Normal, [address] { openRemote(address); });
+    }
+    cy += 26;
+    section(L"Nearby");
+    size_t shown = 0;
+    for (size_t i = 0; i < nearby.size(); ++i) {
+        const auto d = nearby[i];
+        if (remote(d.address)) continue;
+        ++shown;
+        deviceRow(d, i18n::toWide(d.address) + L"  \u00B7  " + (d.phone ? L"Phone" : L"Computer"), th.good, false, L"Add", Btn::Normal, [d] { addRemote(d, true); });
+    }
+    if (!shown) {
+        text(searching && !searched ? L"Looking for phones and computers\u2026" : L"Nothing else found. LanRemote must be on there, in the same network.", cx, cy, cw - 130, 60, th.muted, hint);
+        const float w = buttonWidth(L"Search again");
+        button(cx + cw - w, cy + 12, L"Search again", L"dev.search", Btn::Ghost, [] { watchDevices(true); }, !searching);
+        cy += 60;
+    }
+    cy += 24;
 }
 
 void pageSecurity() {
@@ -1010,7 +1267,7 @@ void pageNetwork() {
     section(L"Connection");
     rows({
         buttonRow(L"n.port", 0xE839, L"Port " + std::to_wstring(d.port), L"Changing the port also changes the connection address.", L"Change", Btn::Normal, openPort),
-        toggleRow(L"n.disc", 0xE701, L"Network discovery", L"Show this PC in Nearby computers on Android.", d.discoverable,
+        toggleRow(L"n.disc", 0xE701, L"Network discovery", L"Show this PC under Nearby devices in LanRemote.", d.discoverable,
                   [&d] { setFlag("discoverable", d.discoverable, !d.discoverable); }),
         m.firewallOpen ? [] { Row r; r.icon = 0xEA18; r.title = L"Windows Firewall"; r.sub = L"LanRemote is allowed."; return r; }()
                        : buttonRow(L"n.fw", 0xEA18, L"Windows Firewall", L"Other devices may be blocked until you allow LanRemote.", elevatedBusy ? L"Waiting\u2026" : L"Allow access",
@@ -1218,7 +1475,7 @@ void pageOffline() {
 
 // ---------------------------------------------------------------- frame
 struct NavItem { Page p; wchar_t icon; const wchar_t* label; };
-constexpr NavItem kNav[] = {{Page::Dashboard, 0xE80F, L"Dashboard"}, {Page::Security, 0xE72E, L"Security"}, {Page::Mesh, 0xE753, L"Cloudflare Mesh"}, {Page::Network, 0xE968, L"Network"},
+constexpr NavItem kNav[] = {{Page::Dashboard, 0xE80F, L"Dashboard"}, {Page::Devices, 0xE772, L"Devices"}, {Page::Security, 0xE72E, L"Security"}, {Page::Mesh, 0xE753, L"Cloudflare Mesh"}, {Page::Network, 0xE968, L"Network"},
                             {Page::Display, 0xE7F4, L"Display"}, {Page::General, 0xE713, L"General"}, {Page::About, 0xE946, L"About"}};
 void drawSidebar() {
     rt->FillRectangle(box(0, 0, kSidebarW, viewH), ink(th.side));
@@ -1232,14 +1489,14 @@ void drawSidebar() {
     float y = 88;
     for (auto& n : kNav) {
         const std::wstring key = std::wstring(L"nav.") + n.label;
-        const bool sel = page == n.p && m.reachable;
+        const bool sel = page == n.p && (m.reachable || page == Page::Devices);
         auto r = box(10, y, kSidebarW - 20, 40);
         if (sel) fill(r, 7, th.tint); else if (hot(key)) fill(r, 7, th.hover);
 
         glyph(n.icon, 22, y, 22, 40, sel ? th.accent : th.muted, 16);
         TextOpt t; t.weight = sel ? 600 : 400;
         text(n.label, 56, y, kSidebarW - 80, 40, sel ? th.accent : th.ink, t);
-        hit(r, key, [p = n.p] { page = p; scrollY = 0; redraw(); });
+        hit(r, key, [p = n.p] { page = p; scrollY = 0; watchDevices(true); redraw(); });
         y += 46;
     }
     const bool on = m.reachable && m.direct.enabled && !m.direct.addresses.empty() && m.direct.error.empty() && !(m.direct.requirePassword && !m.direct.passwordSet);
@@ -1263,10 +1520,12 @@ void drawFrame() {
     cw = std::min(760.0f, area - 64);
     cx = std::floor(kSidebarW + (area - cw) / 2);
     cy = 28 - scrollY;
-    if (!m.loaded) { /* first poll still running */ }
+    if (page == Page::Devices) pageDevices(); // works without this PC being a host itself
+    else if (!m.loaded) { /* first poll still running */ }
     else if (!m.reachable && page != Page::About) pageOffline();
     else switch (page) {
         case Page::Dashboard: pageDashboard(); break;
+        case Page::Devices: break;
         case Page::Security: pageSecurity(); break;
         case Page::Mesh: pageMesh(); break;
         case Page::Network: pageNetwork(); break;
@@ -1274,7 +1533,7 @@ void drawFrame() {
         case Page::General: pageGeneral(); break;
         case Page::About: pageAbout(); break;
     }
-    contentH = (m.reachable || page == Page::About) ? cy + scrollY + 8 : 0;
+    contentH = (m.reachable || page == Page::About || page == Page::Devices) ? cy + scrollY + 8 : 0;
     if (maxScroll() > 0) {
         const float track = viewH - 8, th_ = std::max(36.0f, track * viewH / contentH), ty = 4 + (track - th_) * scrollY / maxScroll();
         fill(box(viewW - 10, ty, 6, th_), 3, th.off, draggingScroll || mouseX > viewW - 16 ? .95f : .6f);
@@ -1347,6 +1606,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         SetTimer(w, kPollTimer, 1500, nullptr);
         SetTimer(w, 4, 4500, nullptr);
         refresh();
+        watchDevices(true);
         return 0;
     case kRunMsg: {
         std::unique_ptr<Action> fn(reinterpret_cast<Action*>(b));
@@ -1374,7 +1634,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
     }
     case WM_SETTINGCHANGE: loadTheme(); redraw(); return 0;
     case WM_TIMER:
-        if (a == kPollTimer && !IsIconic(w)) refresh();
+        if (a == kPollTimer && !IsIconic(w)) { refresh(); watchDevices(); }
         if (a == 4) { SetTimer(w, 4, 3600000, nullptr); if (!IsIconic(w)) checkUpdate(false); }
         if (a == kToastTimer) { KillTimer(w, kToastTimer); toastText.clear(); redraw(); }
         if (a == kAnimTimer) {
@@ -1425,7 +1685,16 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         return 0;
     case WM_KEYDOWN:
         switch (a) {
-        case VK_TAB: moveFocus(GetKeyState(VK_SHIFT) < 0 ? -1 : 1); return 0;
+        case VK_TAB: {
+            const bool back = GetKeyState(VK_SHIFT) < 0;
+            // Past the last button of a dialog its fields come round again.
+            if (edit1 && !hits.empty() && focusKey == (back ? hits.front() : hits.back()).key) {
+                focusKey.clear(); showFocus = false;
+                SetFocus(back && edit2 ? edit2 : edit1);
+                redraw();
+            } else moveFocus(back ? -1 : 1);
+            return 0;
+        }
         case VK_RETURN: case VK_SPACE:
             if (showFocus && !focusKey.empty()) activate(focusKey);
             else if (modal != Modal::None && a == VK_RETURN) submitModal();
@@ -1437,7 +1706,7 @@ LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM a, LPARAM b) {
         case VK_DOWN: scrollTo(scrollY + 60); return 0;
         case VK_HOME: scrollTo(0); return 0;
         case VK_END: scrollTo(maxScroll()); return 0;
-        case VK_F5: refresh(); return 0;
+        case VK_F5: refresh(); watchDevices(true); return 0;
         }
         break;
     case WM_COMMAND:
@@ -1502,7 +1771,12 @@ int runPanel(HINSTANCE instance, std::wstring_view cmdLine, int show) {
         if (msg.message == WM_KEYDOWN && (msg.hwnd == edit1 || msg.hwnd == edit2) && msg.hwnd) {
             if (msg.wParam == VK_RETURN) { submitModal(); continue; }
             if (msg.wParam == VK_ESCAPE) { cancelModal(); continue; }
-            if (msg.wParam == VK_TAB) { if (edit2) { SetFocus(msg.hwnd == edit1 ? edit2 : edit1); redraw(); } continue; }
+            if (msg.wParam == VK_TAB) {
+                const bool back = GetKeyState(VK_SHIFT) < 0;
+                if (edit2 && msg.hwnd == (back ? edit2 : edit1)) { SetFocus(back ? edit1 : edit2); redraw(); }
+                else { SetFocus(wnd); focusKey.clear(); moveFocus(back ? -1 : 1); }
+                continue;
+            }
         }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);

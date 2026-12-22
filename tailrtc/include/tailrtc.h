@@ -176,6 +176,15 @@ int tailrtc_send_video_frame(tailrtc_t *rtc,
  */
 void tailrtc_get_stats(tailrtc_t *rtc, tailrtc_stats_t *out);
 
+#if defined(__ANDROID__)
+/*
+ * Routes the session's socket over one Android network (Network.getNetworkHandle())
+ * and marks its packets as interactive video for Wi-Fi QoS. Call before
+ * tailrtc_handle_offer(). Returns 0 on success, negative if the network is gone.
+ */
+int tailrtc_use_network(tailrtc_t *rtc, uint64_t network);
+#endif
+
 /*
  * Returns the bound local UDP port (host byte order), or 0 if invalid.
  */

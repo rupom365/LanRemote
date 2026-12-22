@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Trust this phone – LanRemote</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+<script defer src="/setup.js"></script>
+</head>
+<body>
+<main id="trust">
+<img src="/icon.svg" alt="" width="40" height="40">
+<h1 id="title">Checking the secure connection</h1>
+<p id="lead">One moment.</p>
+<div id="steps" hidden>
+<p>This phone uses HTTPS. This computer has to trust its certificate once. After that, the page opens by itself.</p>
+<ol>
+<li>Download the certificate.
+<br><a id="download" class="button primary" href="/lanremote-ca.crt" download="lanremote-ca.crt">Download certificate</a></li>
+<li>Check that it is really your phone's. In PowerShell, in the download folder, run:
+<code>(Get-FileHash lanremote-ca.crt).Hash -replace '..(?!$)','$0:'</code>
+On a Mac or Linux: <code>openssl x509 -inform der -in lanremote-ca.crt -noout -fingerprint -sha256</code>
+Compare the result with the fingerprint in LanRemote on the phone, under Encryption. If it differs, delete the file.</li>
+<li>Install it. On Windows, open the file, choose <b>Install Certificate</b>, <b>Current User</b>, <b>Place all certificates in the following store</b> and <b>Trusted Root Certification Authorities</b>. On a Mac, add it in Keychain Access and set it to Always Trust. Firefox has its own list under Settings, Certificates.</li>
+<li>Restart the browser and open the page.
+<br><a id="open" class="button">Open the phone</a></li>
+</ol>
+<p>The certificate only works for private network addresses. It cannot be used for websites.</p>
+</div>
+</main>
+</body>
+</html>

@@ -127,6 +127,8 @@ object Discovery {
         return try {
             val json = JSONObject(String(packet.data, packet.offset, packet.length, Charsets.UTF_8))
             if (json.optString("service") != "lanremote") return null
+            // This phone answers too when it is a host itself.
+            if (java.net.NetworkInterface.getByInetAddress(packet.address) != null) return null
             val port = json.optInt("port", Computer.DEFAULT_PORT)
             if (port !in 1..65535) return null
             DiscoveredHost(
@@ -139,6 +141,8 @@ object Discovery {
                 passwordRequired = json.optBoolean("passwordRequired", false),
             )
         } catch (_: JSONException) {
+            null
+        } catch (_: IOException) {
             null
         }
     }

@@ -53,6 +53,8 @@ data class Computer(
     val canWake: Boolean get() = effectiveWakeTargets.isNotEmpty()
     val primaryMac: String? get() = wakeTargets.firstOrNull()?.mac
     val isLaptop: Boolean get() = deviceType.equals("laptop", ignoreCase = true)
+    /** Another phone that LanRemote controls, not a computer. */
+    val isPhone: Boolean get() = deviceType.equals("phone", ignoreCase = true)
 
     /** Name to show in the UI; falls back to the address when no name is known. */
     val displayName: String get() = name.ifBlank { host }
