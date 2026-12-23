@@ -176,11 +176,12 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           repo="repos/$GITHUB_REPOSITORY"
           notes=$(cat <<EOF
-          **Separate switches for the local network and Cloudflare Mesh** in every host: Windows, Android, macOS and Linux. The local network is on by default. A route that is off is closed: nothing listens at its addresses, no discovery answers there, and its sessions end at once. Both off means nobody can connect. On Windows find them under **Network** and **Cloudflare Mesh**, on Android under **Control this phone**, and on Mac and Linux next to the addresses before **Start sharing**.
+          **Phone fixes.** Install the new Android app on the phones you control.
 
-          Mac and Linux can now share on the local network and Mesh at the same time and switch either while sharing. Mesh password sign-in there is a separate choice, off by default.
+          - The phone's picture keeps its rounded corners in the Windows phone window. On some graphics hardware its square corners showed past the frame.
+          - A browser that does not trust the phone's certificate yet shows a clearer setup page: steps for Windows, Mac, Linux, Android and iPhone, chosen for the device in hand, copy buttons for the fingerprint commands, and the phone opens by itself once it is trusted.
 
-          Tapping a text field on a controlled phone now opens your keyboard, as it does for a PC.
+          3.5.0 added separate switches for the local network and Cloudflare Mesh in every host. See the [user guide](https://lanremote.rupom.dev/guide#routes).
 
           ## Choose your download
 

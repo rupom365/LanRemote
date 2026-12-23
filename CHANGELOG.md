@@ -1,5 +1,10 @@
 # Changelog
 
+## v3.5.1 (2026-12-23)
+
+- The phone's picture keeps its rounded corners in the Windows phone window. On some graphics hardware its square corners showed past the frame.
+- A browser that does not trust the phone's certificate yet shows a clearer setup page: steps for Windows, Mac, Linux, Android and iPhone, chosen for the device in hand, copy buttons for the fingerprint commands, and the phone opens by itself once it is trusted.
+
 ## v3.5.0 (2026-12-22)
 
 - Every host has separate switches for the local network and Cloudflare Mesh: Windows, Android, macOS and Linux. The local network is on by default. A route that is off is closed: nothing listens at its addresses, no discovery answers there, and its sessions end at once. Both off means nobody can connect.

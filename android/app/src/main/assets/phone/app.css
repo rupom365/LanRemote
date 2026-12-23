@@ -102,9 +102,12 @@ body:is([data-view=signin], [data-view=busy], [data-view=connecting]) :is(#dock,
 #screen {
   position: relative; width: var(--w); height: var(--h); border-radius: var(--radius);
   overflow: hidden; background: #000; isolation: isolate; container-type: size;
+  /* The video can be drawn by the graphics hardware, which ignores the rounded overflow above: the clip path and the
+     picture's own corners keep its square corners off the bezel. */
+  clip-path: inset(0 round var(--radius));
 }
 .moving #screen { transition: width .26s ease, height .26s ease; }
-#picture { width: 100%; height: 100%; display: block; object-fit: contain; touch-action: none; transition: opacity .25s; }
+#picture { width: 100%; height: 100%; display: block; border-radius: inherit; object-fit: contain; touch-action: none; transition: opacity .25s; }
 #keys-in { position: absolute; z-index: -1; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; font-size: 16px; pointer-events: none; }
 
 /* The metal keys belong to the body. Volume and Power press them in. */
@@ -239,13 +242,61 @@ kbd { min-width: 24px; padding: 1px 6px; border-radius: 6px; font: inherit; font
 /* Only shown where the window has no room for the buttons themselves */
 .tight { display: none; }
 /* The page that explains how to trust the phone */
-#trust { max-width: 560px; height: 100%; margin: 0 auto; padding: 40px 20px; overflow: auto; user-select: text; -webkit-user-select: text; }
-#trust h1 { font-size: 24px; margin: 16px 0 8px; }
-#trust p, #trust li { color: var(--muted); margin: 8px 0; }
-#trust ol { padding-left: 20px; }
-#trust code { display: block; margin: 10px 0; padding: 12px 14px; border-radius: 12px; background: var(--panel); color: var(--text); font: 13px/1.6 Consolas, ui-monospace, monospace; overflow-wrap: anywhere; box-shadow: inset 0 0 0 1px var(--line); }
-#trust .button { margin: 12px 8px 12px 0; text-decoration: none; }
-#trust .button:not(.primary) { box-shadow: inset 0 0 0 1px var(--line); }
+/* The certificate page (setup.html): served over plain HTTP until this device trusts the phone */
+html:has(#setup), #setup { height: auto; min-height: 100%; overflow: auto; }
+#setup { user-select: text; -webkit-user-select: text; font-size: 15px; line-height: 1.5; }
+#trust { max-width: 680px; margin: 0 auto; padding: 48px 20px 40px; display: grid; gap: 16px; }
+#trust .card { background: var(--panel); border-radius: 20px; box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px #0000000F, 0 12px 32px -18px #00000040; }
+#trust .intro { padding: 28px 28px 24px; }
+#trust .brand { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+#trust .brand img { border-radius: 10px; }
+#trust .brand small { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
+#trust h1 { font-size: 28px; line-height: 1.2; letter-spacing: -.01em; margin: 22px 0 6px; }
+#trust p { color: var(--muted); }
+#trust b { color: var(--text); font-weight: 600; }
+#trust .state { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 6px 12px 6px 10px; border-radius: 999px;
+  background: color-mix(in srgb, #E8A33D 14%, transparent); color: var(--text); font-size: 13px; font-weight: 600; }
+#trust .state i { width: 8px; height: 8px; border-radius: 50%; background: #E8A33D; box-shadow: 0 0 0 3px color-mix(in srgb, #E8A33D 25%, transparent); }
+#trust .state[data-ok] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+#trust .state[data-ok] i { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+#steps { display: grid; gap: 16px; }
+#trust .why { padding: 0 6px; }
+#trust .tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: 14px; background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+#trust [role=tab] { flex: 1 1 auto; min-height: 38px; padding: 0 14px; border-radius: 10px; color: var(--muted); font-size: 14px; font-weight: 600; white-space: nowrap; transition: background .15s, color .15s; }
+#trust [role=tab][aria-selected=true] { background: var(--accent); color: var(--on-accent); }
+#trust .steps { list-style: none; padding: 0; display: grid; gap: 12px; counter-reset: step; }
+#trust .step { position: relative; padding: 22px 24px 22px 76px; counter-increment: step; }
+#trust .step::before { content: counter(step); position: absolute; left: 24px; top: 20px; width: 32px; height: 32px; display: grid; place-items: center;
+  border-radius: 50%; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-weight: 700; font-size: 15px; }
+#trust h2 { font-size: 17px; line-height: 1.35; margin: 4px 0 6px; }
+#trust .step p + p, #trust .step p + div, #trust .step div + p { margin-top: 10px; }
+#trust .how { margin-top: 4px; padding-left: 20px; display: grid; gap: 6px; color: var(--muted); }
+#trust .how li::marker { color: var(--accent); font-weight: 600; }
+#trust .aside { margin-top: 14px; padding: 12px 14px; border-radius: 12px; font-size: 14px; background: var(--hover); }
+#trust .command { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; padding: 10px 10px 10px 14px; border-radius: 12px;
+  background: var(--desk-far); box-shadow: inset 0 0 0 1px var(--line); }
+#trust code { flex: 1; min-width: 0; padding: 4px 0; color: var(--text); font: 13px/1.6 "Cascadia Mono", Consolas, ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+#trust .copy { flex: none; min-height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text); box-shadow: inset 0 0 0 1px var(--line); background: var(--panel); }
+#trust .copy.done { color: var(--accent); }
+#trust .button { margin-top: 14px; text-decoration: none; gap: 8px; }
+#trust .button:not(.primary) { min-height: 48px; box-shadow: inset 0 0 0 1px var(--line); }
+#trust .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+#trust .actions .button { margin-top: 14px; }
+#trust .footnote { display: flex; gap: 10px; align-items: flex-start; padding: 4px 6px; font-size: 13px; color: var(--muted); }
+#trust .footnote svg { width: 20px; height: 20px; color: var(--accent); margin-top: 1px; }
+@media (hover: hover) { #trust [role=tab]:not([aria-selected=true]):hover, #trust .copy:hover { background: var(--hover); } }
+@media (max-width: 520px) {
+  #trust { padding: 20px 12px 32px; gap: 12px; }
+  #trust .intro { padding: 22px 20px 20px; }
+  #trust .tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #trust [role=tab] { flex: none; }
+  #trust h1 { font-size: 24px; }
+  #trust .step { padding: 18px 18px 20px 62px; }
+  #trust .step::before { left: 16px; top: 17px; width: 30px; height: 30px; }
+  #trust .button { width: 100%; }
+  #trust .command { flex-direction: column; }
+  #trust .copy { align-self: flex-end; }
+}
 [data-full][data-room=none] .tight { display: flex; }
 [data-full][data-room=none] hr.tight { display: block; }
 #toast {

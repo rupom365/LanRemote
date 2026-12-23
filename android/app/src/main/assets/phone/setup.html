@@ -9,25 +9,88 @@
 <link rel="stylesheet" href="/app.css">
 <script defer src="/setup.js"></script>
 </head>
-<body>
+<body id="setup">
 <main id="trust">
-<img src="/icon.svg" alt="" width="40" height="40">
-<h1 id="title">Checking the secure connection</h1>
-<p id="lead">One moment.</p>
+<header class="card intro">
+  <div class="brand"><img src="/icon.svg" alt="" width="40" height="40"><span>LanRemote<small id="where">Android phone</small></span></div>
+  <h1 id="title">Checking the secure connection</h1>
+  <p id="lead">One moment.</p>
+  <p id="state" class="state" role="status" hidden><i></i><span id="state-text">Not trusted on this device yet</span></p>
+</header>
+
 <div id="steps" hidden>
-<p>This phone uses HTTPS. This computer has to trust its certificate once. After that, the page opens by itself.</p>
-<ol>
-<li>Download the certificate.
-<br><a id="download" class="button primary" href="/lanremote-ca.crt" download="lanremote-ca.crt">Download certificate</a></li>
-<li>Check that it is really your phone's. In PowerShell, in the download folder, run:
-<code>(Get-FileHash lanremote-ca.crt).Hash -replace '..(?!$)','$0:'</code>
-On a Mac or Linux: <code>openssl x509 -inform der -in lanremote-ca.crt -noout -fingerprint -sha256</code>
-Compare the result with the fingerprint in LanRemote on the phone, under Encryption. If it differs, delete the file.</li>
-<li>Install it. On Windows, open the file, choose <b>Install Certificate</b>, <b>Current User</b>, <b>Place all certificates in the following store</b> and <b>Trusted Root Certification Authorities</b>. On a Mac, add it in Keychain Access and set it to Always Trust. Firefox has its own list under Settings, Certificates.</li>
-<li>Restart the browser and open the page.
-<br><a id="open" class="button">Open the phone</a></li>
-</ol>
-<p>The certificate only works for private network addresses. It cannot be used for websites.</p>
+  <p class="why">This phone encrypts its connection with HTTPS and made its own certificate for it. Trust that certificate once on this device, and the phone opens straight away from then on.</p>
+
+  <div class="tabs" role="tablist" aria-label="This device">
+    <button role="tab" data-os="windows">Windows</button>
+    <button role="tab" data-os="mac">Mac</button>
+    <button role="tab" data-os="linux">Linux</button>
+    <button role="tab" data-os="android">Android</button>
+    <button role="tab" data-os="iphone">iPhone or iPad</button>
+  </div>
+
+  <ol class="steps">
+    <li class="card step">
+      <h2>Download the certificate</h2>
+      <p>It is a small file, <b>lanremote-ca.crt</b>, made by this phone.</p>
+      <p data-for="iphone">Use Safari, and tap <b>Allow</b> when it asks to download a configuration profile.</p>
+      <a id="download" class="button primary" href="/lanremote-ca.crt" download="lanremote-ca.crt">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>Download certificate</a>
+    </li>
+
+    <li class="card step">
+      <h2>Check that it is your phone's</h2>
+      <p>On the phone, open LanRemote, <b>Control this phone</b>, <b>Encryption</b>. It shows a fingerprint. This device has to show the same one. If they differ, delete the file and do not install it.</p>
+      <div data-for="windows">
+        <p>Open PowerShell and run:</p>
+        <div class="command"><code>(Get-FileHash "$HOME\Downloads\lanremote-ca.crt").Hash -replace '..(?!$)','$0:'</code><button class="copy" type="button">Copy</button></div>
+      </div>
+      <div data-for="mac linux">
+        <p>Open Terminal and run:</p>
+        <div class="command"><code>openssl x509 -inform der -in ~/Downloads/lanremote-ca.crt -noout -fingerprint -sha256</code><button class="copy" type="button">Copy</button></div>
+      </div>
+      <p data-for="android">Android shows it after the next step: in the list of trusted certificates, under <b>User</b>, tap the one named <b>LanRemote</b> and your phone's name, and compare the SHA-256 fingerprint.</p>
+      <p data-for="iphone">The profile shows it before you install it: tap <b>More Details</b>, then the certificate, and compare the SHA-256 fingerprint.</p>
+    </li>
+
+    <li class="card step">
+      <h2>Install it</h2>
+      <ol class="how" data-for="windows">
+        <li>Open the downloaded file and choose <b>Install Certificate</b>.</li>
+        <li>Choose <b>Current User</b>, then <b>Place all certificates in the following store</b>.</li>
+        <li>Choose <b>Browse</b>, <b>Trusted Root Certification Authorities</b>, then <b>Next</b> and <b>Finish</b>.</li>
+        <li>Windows asks once more. Choose <b>Yes</b>.</li>
+      </ol>
+      <ol class="how" data-for="mac">
+        <li>Open the downloaded file. Keychain Access adds it to the <b>login</b> keychain.</li>
+        <li>Double-click the certificate named <b>LanRemote</b> and your phone's name, and open <b>Trust</b>.</li>
+        <li>Set <b>When using this certificate</b> to <b>Always Trust</b>, close the window and confirm with your password.</li>
+      </ol>
+      <ol class="how" data-for="linux">
+        <li>In Chrome or Chromium, open <b>Settings</b>, <b>Privacy and security</b>, <b>Security</b>, <b>Manage certificates</b>.</li>
+        <li>Import the file under <b>Authorities</b>, or <b>Installed by you</b> in newer versions.</li>
+        <li>Allow it to identify websites.</li>
+      </ol>
+      <ol class="how" data-for="android">
+        <li>Open <b>Settings</b> and search for <b>CA certificate</b>. It is usually under <b>Security</b>, <b>Encryption &amp; credentials</b>, <b>Install a certificate</b>.</li>
+        <li>Choose <b>CA certificate</b>, then <b>Install anyway</b>, and pick the downloaded file.</li>
+      </ol>
+      <ol class="how" data-for="iphone">
+        <li>Open <b>Settings</b>, <b>General</b>, <b>VPN &amp; Device Management</b>, choose the <b>LanRemote</b> profile and install it.</li>
+        <li>Then open <b>Settings</b>, <b>General</b>, <b>About</b>, <b>Certificate Trust Settings</b> and turn on the <b>LanRemote</b> certificate.</li>
+      </ol>
+      <p class="aside" data-for="windows mac linux">Firefox keeps its own list: <b>Settings</b>, <b>Privacy &amp; Security</b>, <b>Certificates</b>, <b>View Certificates</b>, <b>Authorities</b>, <b>Import</b>, and tick <b>Trust this CA to identify websites</b>.</p>
+    </li>
+
+    <li class="card step">
+      <h2>Open the phone</h2>
+      <p>This page checks by itself and opens the phone as soon as this device trusts it. If it does not, close the browser completely, open it again and come back to this address.</p>
+      <div class="actions"><a id="open" class="button primary">Open the phone</a><button id="again" class="button" type="button">Check again</button></div>
+    </li>
+  </ol>
+
+  <p class="footnote"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></svg>
+  The certificate only works for private network addresses, so it cannot be used to impersonate websites. Remove it whenever you like, in the same place you installed it.</p>
 </div>
 </main>
 </body>
